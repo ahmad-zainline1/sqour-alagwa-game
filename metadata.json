@@ -1,0 +1,6 @@
+{
+  "name": "صقور الأجواء — لعبة الطيران والمهام",
+  "description": "لعبة طيران تفاعلية على المتصفح للكمبيوتر والتابلت بأزرار تحكم في الاتجاه والسرعة، تحدي الإقلاع والهبوط، ومهام متعددة الصعوبات مع حفظ المراحل.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

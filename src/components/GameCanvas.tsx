@@ -1,0 +1,562 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createInitialAircraft,
+  stepFlightPhysics,
+} from '../game/physics';
+import { renderFlightScene } from '../game/renderer';
+import {
+  AircraftState,
+  ControlInput,
+  DroppedPayload,
+  FlightPhase,
+  GameScreen,
+  LandingReport,
+  MissionConfig,
+  Particle,
+  SavedCheckpoint,
+} from '../types/game';
+import { flightAudio } from '../utils/audio';
+import { FlightControls } from './FlightControls';
+import { FlightHUD } from './FlightHUD';
+import { FlightModals } from './FlightModals';
+
+interface GameCanvasProps {
+  mission: MissionConfig;
+  initialCheckpoint: SavedCheckpoint | null;
+  checkpointForThisMission: SavedCheckpoint | null;
+  hasNextMission: boolean;
+  onSaveCheckpoint: (checkpoint: SavedCheckpoint) => void;
+  onVictory: (report: LandingReport) => void;
+  onNextMission: () => void;
+  onBackToMenu: () => void;
+}
+
+export function GameCanvas({
+  mission,
+  initialCheckpoint,
+  checkpointForThisMission,
+  hasNextMission,
+  onSaveCheckpoint,
+  onVictory,
+  onNextMission,
+  onBackToMenu,
+}: GameCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Core simulation refs (60fps loop without React GC overhead)
+  const aircraftRef = useRef<AircraftState>(
+    initialCheckpoint ? { ...initialCheckpoint.aircraft } : createInitialAircraft(mission)
+  );
+  const completedIdsRef = useRef<Set<string>>(
+    new Set(initialCheckpoint?.completedObjectiveIds ?? [])
+  );
+  const payloadsRef = useRef<DroppedPayload[]>([]);
+  const particlesRef = useRef<Particle[]>([]);
+  const cameraRef = useRef<{ x: number; y: number }>({
+    x: Math.max(0, aircraftRef.current.x - 220),
+    y: Math.max(0, aircraftRef.current.y - 160),
+  });
+  const controlRef = useRef<ControlInput>({
+    pitchUp: false,
+    pitchDown: false,
+    throttleUp: false,
+    throttleDown: false,
+    brake: false,
+  });
+  const elapsedRef = useRef<number>(initialCheckpoint?.elapsedTime ?? 0);
+  const timeSecRef = useRef<number>(0);
+  const lastHudSyncRef = useRef<number>(0);
+  const lastDropTimeRef = useRef<number>(0);
+
+  // React UI state synced cleanly
+  const [screen, setScreen] = useState<GameScreen>('PLAYING');
+  const screenRef = useRef<GameScreen>('PLAYING');
+  const [attemptsLeft, setAttemptsLeft] = useState<number>(
+    initialCheckpoint?.attemptsLeft ?? mission.maxAttempts
+  );
+  const attemptsLeftRef = useRef<number>(
+    initialCheckpoint?.attemptsLeft ?? mission.maxAttempts
+  );
+  const [phase, setPhase] = useState<FlightPhase>(
+    initialCheckpoint?.phase ?? 'TAKEOFF'
+  );
+  const [hudAircraft, setHudAircraft] = useState<AircraftState>(
+    () => ({ ...aircraftRef.current })
+  );
+  const [completedSnapshot, setCompletedSnapshot] = useState<string[]>(
+    () => Array.from(completedIdsRef.current)
+  );
+  const [crashReason, setCrashReason] = useState<string | null>(null);
+  const [victoryReport, setVictoryReport] = useState<LandingReport | null>(null);
+  const [muted, setMuted] = useState<boolean>(() => flightAudio.isMuted());
+  const [notice, setNotice] = useState<string | null>(null);
+  const [saveToast, setSaveToast] = useState<boolean>(false);
+  const [nearDropTarget, setNearDropTarget] = useState<boolean>(false);
+
+  const showNotice = useCallback((msg: string) => {
+    setNotice(msg);
+    window.setTimeout(() => {
+      setNotice((prev) => (prev === msg ? null : prev));
+    }, 3200);
+  }, []);
+
+  const resetControlInputs = useCallback(() => {
+    controlRef.current = {
+      pitchUp: false,
+      pitchDown: false,
+      throttleUp: false,
+      throttleDown: false,
+      brake: false,
+    };
+  }, []);
+
+  const syncScreen = useCallback(
+    (next: GameScreen) => {
+      screenRef.current = next;
+      setScreen(next);
+      if (next !== 'PLAYING') {
+        resetControlInputs();
+        flightAudio.stopEngine();
+      }
+    },
+    [resetControlInputs]
+  );
+
+  // Reset entire mission state whenever mission prop changes
+  useEffect(() => {
+    const startPlane = initialCheckpoint
+      ? { ...initialCheckpoint.aircraft }
+      : createInitialAircraft(mission);
+    aircraftRef.current = startPlane;
+    completedIdsRef.current = new Set(initialCheckpoint?.completedObjectiveIds ?? []);
+    payloadsRef.current = [];
+    particlesRef.current = [];
+    elapsedRef.current = initialCheckpoint?.elapsedTime ?? 0;
+    cameraRef.current = {
+      x: Math.max(0, startPlane.x - 220),
+      y: Math.max(0, startPlane.y - 160),
+    };
+    const initAttempts = initialCheckpoint?.attemptsLeft ?? mission.maxAttempts;
+    attemptsLeftRef.current = initAttempts;
+    setAttemptsLeft(initAttempts);
+    setPhase(initialCheckpoint?.phase ?? 'TAKEOFF');
+    setHudAircraft({ ...startPlane });
+    setCompletedSnapshot(Array.from(completedIdsRef.current));
+    setCrashReason(null);
+    setVictoryReport(null);
+    syncScreen('PLAYING');
+  }, [mission, initialCheckpoint, syncScreen]);
+
+  // Actions
+  const handleControlChange = useCallback(
+    (key: keyof ControlInput, pressed: boolean) => {
+      controlRef.current[key] = pressed;
+    },
+    []
+  );
+
+  const handleSetThrottlePreset = useCallback((value: number) => {
+    if (aircraftRef.current.fuel <= 0) return;
+    aircraftRef.current.throttle = Math.max(0, Math.min(100, value));
+    setHudAircraft({ ...aircraftRef.current });
+  }, []);
+
+  const handleToggleGear = useCallback(() => {
+    const plane = aircraftRef.current;
+    if (plane.onGround) return;
+    plane.gearDown = !plane.gearDown;
+    flightAudio.playGearToggle();
+    setHudAircraft({ ...plane });
+    showNotice(plane.gearDown ? 'تم إنزال عجلات الهبوط' : 'تم رفع عجلات الهبوط');
+  }, [showNotice]);
+
+  const handleFlipDirection = useCallback(
+    (forcedFacing?: 1 | -1) => {
+      const plane = aircraftRef.current;
+      if (plane.onGround && plane.speed > 18) {
+        showNotice('أوقف الطائرة أولاً أو أقلع لتغيير الاتجاه');
+        return;
+      }
+      const nextFacing: 1 | -1 = forcedFacing ?? (plane.facing === 1 ? -1 : 1);
+      if (plane.facing === nextFacing) return;
+      plane.facing = nextFacing;
+      if (!plane.onGround) {
+        plane.pitch = Math.max(-0.08, Math.min(0.16, plane.pitch));
+      }
+      setHudAircraft({ ...plane });
+      showNotice(nextFacing === 1 ? 'اتجاه الطيران: شرق ►' : 'اتجاه الطيران: ◄ غرب');
+    },
+    [showNotice]
+  );
+
+  const handleTriggerDrop = useCallback(() => {
+    if (!mission.hasDropAction) return;
+    const plane = aircraftRef.current;
+    if (plane.onGround) return;
+    const now = performance.now();
+    if (now - lastDropTimeRef.current < 450) return;
+    lastDropTimeRef.current = now;
+
+    const isFire = mission.objectives.some((o) => o.type === 'fire');
+    payloadsRef.current.push({
+      id: `p-${now}`,
+      x: plane.x,
+      y: plane.y - 6,
+      vx: plane.vx * 0.45,
+      vy: -24,
+      kind: isFire ? 'water' : 'crate',
+      active: true,
+    });
+    flightAudio.playDrop();
+  }, [mission]);
+
+  const handleSaveStage = useCallback(() => {
+    const cp: SavedCheckpoint = {
+      missionId: mission.id,
+      attemptsLeft: attemptsLeftRef.current,
+      aircraft: { ...aircraftRef.current },
+      completedObjectiveIds: Array.from(completedIdsRef.current),
+      elapsedTime: elapsedRef.current,
+      phase,
+      savedAt: new Date().toISOString(),
+    };
+    onSaveCheckpoint(cp);
+    setSaveToast(true);
+    window.setTimeout(() => setSaveToast(false), 2400);
+  }, [mission.id, onSaveCheckpoint, phase]);
+
+  const handleToggleMute = useCallback(() => {
+    const next = !flightAudio.isMuted();
+    flightAudio.setMuted(next);
+    setMuted(next);
+  }, []);
+
+  const handleRetryAttempt = useCallback(() => {
+    const freshPlane = createInitialAircraft(mission);
+    aircraftRef.current = freshPlane;
+    completedIdsRef.current = new Set();
+    payloadsRef.current = [];
+    particlesRef.current = [];
+    elapsedRef.current = 0;
+    cameraRef.current = {
+      x: Math.max(0, freshPlane.x - 220),
+      y: Math.max(0, freshPlane.y - 160),
+    };
+    setPhase('TAKEOFF');
+    setHudAircraft({ ...freshPlane });
+    setCompletedSnapshot([]);
+    setCrashReason(null);
+    syncScreen('PLAYING');
+  }, [mission, syncScreen]);
+
+  const handleRestartMissionFresh = useCallback(() => {
+    attemptsLeftRef.current = mission.maxAttempts;
+    setAttemptsLeft(mission.maxAttempts);
+    setVictoryReport(null);
+    handleRetryAttempt();
+  }, [mission.maxAttempts, handleRetryAttempt]);
+
+  const handleRestoreCheckpoint = useCallback(() => {
+    if (!checkpointForThisMission) return;
+    aircraftRef.current = { ...checkpointForThisMission.aircraft };
+    completedIdsRef.current = new Set(
+      checkpointForThisMission.completedObjectiveIds
+    );
+    payloadsRef.current = [];
+    particlesRef.current = [];
+    elapsedRef.current = checkpointForThisMission.elapsedTime;
+    cameraRef.current = {
+      x: Math.max(0, aircraftRef.current.x - 220),
+      y: Math.max(0, aircraftRef.current.y - 160),
+    };
+    setPhase(checkpointForThisMission.phase);
+    setHudAircraft({ ...aircraftRef.current });
+    setCompletedSnapshot(Array.from(completedIdsRef.current));
+    setCrashReason(null);
+    syncScreen('PLAYING');
+  }, [checkpointForThisMission, syncScreen]);
+
+  // Keyboard Controls (PC Support)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        if (screenRef.current === 'PLAYING') {
+          syncScreen('PAUSED');
+        } else if (screenRef.current === 'PAUSED') {
+          syncScreen('PLAYING');
+        }
+        return;
+      }
+
+      if (screenRef.current !== 'PLAYING') return;
+
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(
+          e.code
+        )
+      ) {
+        e.preventDefault();
+      }
+
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        controlRef.current.pitchUp = true;
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        controlRef.current.pitchDown = true;
+      } else if (
+        e.code === 'KeyE' ||
+        e.code === 'Equal' ||
+        e.code === 'NumpadAdd' ||
+        e.code === 'ShiftLeft' ||
+        e.code === 'ShiftRight'
+      ) {
+        controlRef.current.throttleUp = true;
+      } else if (
+        e.code === 'KeyQ' ||
+        e.code === 'Minus' ||
+        e.code === 'NumpadSubtract' ||
+        e.code === 'ControlLeft'
+      ) {
+        controlRef.current.throttleDown = true;
+      } else if (e.code === 'KeyB') {
+        controlRef.current.brake = true;
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        handleFlipDirection(1);
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        handleFlipDirection(-1);
+      } else if (e.code === 'KeyG' && !e.repeat) {
+        handleToggleGear();
+      } else if (e.code === 'Space' && !e.repeat) {
+        handleTriggerDrop();
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        controlRef.current.pitchUp = false;
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        controlRef.current.pitchDown = false;
+      } else if (
+        e.code === 'KeyE' ||
+        e.code === 'Equal' ||
+        e.code === 'NumpadAdd' ||
+        e.code === 'ShiftLeft' ||
+        e.code === 'ShiftRight'
+      ) {
+        controlRef.current.throttleUp = false;
+      } else if (
+        e.code === 'KeyQ' ||
+        e.code === 'Minus' ||
+        e.code === 'NumpadSubtract' ||
+        e.code === 'ControlLeft'
+      ) {
+        controlRef.current.throttleDown = false;
+      } else if (e.code === 'KeyB') {
+        controlRef.current.brake = false;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [handleFlipDirection, handleToggleGear, handleTriggerDrop, syncScreen]);
+
+  // Main 60fps Canvas Loop
+  useEffect(() => {
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const loop = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+      timeSecRef.current += dt;
+
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const rect = canvas.getBoundingClientRect();
+        const targetW = Math.max(1, Math.floor(rect.width * dpr));
+        const targetH = Math.max(1, Math.floor(rect.height * dpr));
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.save();
+          ctx.scale(dpr, dpr);
+
+          if (screenRef.current === 'PLAYING') {
+            elapsedRef.current += dt;
+            const attemptsUsed =
+              mission.maxAttempts - attemptsLeftRef.current + 1;
+
+            const result = stepFlightPhysics(
+              mission,
+              aircraftRef.current,
+              controlRef.current,
+              mission.objectives,
+              completedIdsRef.current,
+              payloadsRef.current,
+              particlesRef.current,
+              dt,
+              elapsedRef.current,
+              attemptsUsed
+            );
+
+            aircraftRef.current = result.aircraft;
+
+            flightAudio.updateEngine(
+              result.aircraft.throttle,
+              result.aircraft.speed,
+              true
+            );
+
+            if (result.aircraft.stallWarning || result.aircraft.lowAltWarning) {
+              flightAudio.playWarningBeep();
+            }
+
+            if (result.justTouchedDown) {
+              flightAudio.playTouchdown();
+            }
+
+            if (result.newlyCompletedObjectiveIds.length > 0) {
+              flightAudio.playObjectiveComplete();
+              setCompletedSnapshot(Array.from(completedIdsRef.current));
+              if (completedIdsRef.current.size >= mission.objectives.length) {
+                showNotice(
+                  'أنجزت جميع المهام! توجه الآن إلى مدرج الهبوط وأنزل العجلات.'
+                );
+              }
+            }
+
+            if (result.noticeText) {
+              showNotice(result.noticeText);
+            }
+
+            if (result.crashReason) {
+              flightAudio.playCrash();
+              const remaining = Math.max(0, attemptsLeftRef.current - 1);
+              attemptsLeftRef.current = remaining;
+              setAttemptsLeft(remaining);
+              setCrashReason(result.crashReason);
+              setHudAircraft({ ...result.aircraft });
+              syncScreen(remaining > 0 ? 'CRASHED' : 'OUT_OF_ATTEMPTS');
+            } else if (result.victoryReport) {
+              flightAudio.playVictory();
+              setPhase('LANDED');
+              setHudAircraft({ ...result.aircraft });
+              setVictoryReport(result.victoryReport);
+              onVictory(result.victoryReport);
+              syncScreen('VICTORY');
+            } else if (now - lastHudSyncRef.current >= 65) {
+              lastHudSyncRef.current = now;
+              setHudAircraft({ ...result.aircraft });
+              setPhase(result.phase);
+
+              if (mission.hasDropAction) {
+                const isNear = mission.objectives.some(
+                  (obj) =>
+                    !completedIdsRef.current.has(obj.id) &&
+                    (obj.type === 'drop' || obj.type === 'fire') &&
+                    Math.abs(result.aircraft.x - obj.x) <= obj.radius * 1.45 &&
+                    result.aircraft.y > obj.y + 20 &&
+                    result.aircraft.y < obj.y + 390
+                );
+                setNearDropTarget(isNear);
+              }
+            }
+          }
+
+          renderFlightScene(
+            ctx,
+            rect.width,
+            rect.height,
+            mission,
+            aircraftRef.current,
+            mission.objectives,
+            completedIdsRef.current,
+            payloadsRef.current,
+            particlesRef.current,
+            completedIdsRef.current.size >= mission.objectives.length
+              ? 'APPROACH'
+              : 'MISSION',
+            timeSecRef.current,
+            cameraRef.current
+          );
+
+          ctx.restore();
+        }
+      }
+
+      rafId = window.requestAnimationFrame(loop);
+    };
+
+    rafId = window.requestAnimationFrame(loop);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      flightAudio.stopEngine();
+    };
+  }, [mission, onVictory, showNotice, syncScreen]);
+
+  const completedIdSet = new Set(completedSnapshot);
+
+  return (
+    <div className="relative h-dvh w-screen overflow-hidden bg-[#0B1320] select-none">
+      <canvas
+        ref={canvasRef}
+        className="block h-full w-full touch-none"
+        aria-label="ساحة الطيران التفاعلية"
+      />
+
+      <FlightHUD
+        mission={mission}
+        aircraft={hudAircraft}
+        phase={phase}
+        objectives={mission.objectives}
+        completedCount={completedSnapshot.length}
+        completedIds={completedIdSet}
+        attemptsLeft={attemptsLeft}
+        muted={muted}
+        notice={notice}
+        saveToast={saveToast}
+        onSaveStage={handleSaveStage}
+        onToggleMute={handleToggleMute}
+        onPause={() => syncScreen('PAUSED')}
+      />
+
+      {screen === 'PLAYING' && (
+        <FlightControls
+          mission={mission}
+          aircraft={hudAircraft}
+          nearDropTarget={nearDropTarget}
+          onControlChange={handleControlChange}
+          onSetThrottlePreset={handleSetThrottlePreset}
+          onToggleGear={handleToggleGear}
+          onFlipDirection={() => handleFlipDirection()}
+          onTriggerDrop={handleTriggerDrop}
+        />
+      )}
+
+      <FlightModals
+        screen={screen}
+        mission={mission}
+        attemptsLeft={attemptsLeft}
+        crashReason={crashReason}
+        victoryReport={victoryReport}
+        hasNextMission={hasNextMission}
+        checkpointForThisMission={checkpointForThisMission}
+        onResume={() => syncScreen('PLAYING')}
+        onSaveStage={handleSaveStage}
+        onRetryAttempt={handleRetryAttempt}
+        onRestartMissionFresh={handleRestartMissionFresh}
+        onRestoreCheckpoint={handleRestoreCheckpoint}
+        onNextMission={onNextMission}
+        onBackToMenu={onBackToMenu}
+      />
+    </div>
+  );
+}
