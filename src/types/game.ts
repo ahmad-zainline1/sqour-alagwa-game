@@ -1,14 +1,15 @@
-export type Difficulty = 'easy' | 'medium' | 'hard';
+export type Difficulty = 'easy' | 'medium' | 'hard' | 'expert';
 
-export type ObjectiveType = 'ring' | 'drop' | 'fire' | 'beacon';
+export type ObjectiveType = 'ring' | 'drop' | 'fire' | 'beacon' | 'rescue' | 'raft';
 
 export interface MissionObjective {
   id: string;
   type: ObjectiveType;
   x: number;
-  y: number; // Altitude above sea level; for drop/fire, sits on terrain
-  radius: number;
+  y: number; // Altitude above sea level; for drop/fire/raft/rescue, sits on terrain
+  radius: number; // For rescue: half the length of the Rescue Site strip
   label: string;
+  survivors?: number; // rescue / raft: how many Survivors wait here
   completed?: boolean;
 }
 
@@ -20,7 +21,20 @@ export interface WindZone {
   height: number;
   forceX: number; // Wind horizontal push
   forceY: number; // Updraft/downdraft
-  kind: 'gust' | 'storm';
+  kind: 'gust' | 'strong' | 'updraft';
+}
+
+/** An area of sky with rain/ash/snow, turbulence and optional lightning. */
+export interface StormCell {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  kind: 'storm' | 'ash' | 'snow';
+  intensity: number; // 0-1: precipitation density and visibility loss
+  turbulence: number; // 0-1
+  lightning: boolean;
 }
 
 export interface RunwayConfig {
@@ -67,9 +81,16 @@ export interface MissionConfig {
   fuelDrainRate: number; // per second at full throttle
   departureRunway: RunwayConfig;
   landingRunway: RunwayConfig;
+  hospitalRunway?: RunwayConfig; // Hospital Strip: unload Survivors and refuel mid-route
   terrainPoints: TerrainPoint[];
   objectives: MissionObjective[];
   windZones: WindZone[];
+  stormCells?: StormCell[];
+  rain?: number; // 0-1 stage-wide Rain: lowers visibility, slippery runways
+  icyRunways?: boolean;
+  capacity?: number; // Survivors the plane can carry at once
+  rescueDeadline?: number; // seconds
+  scenery?: 'city' | 'canyon';
   sky: SkyPalette;
   hasDropAction: boolean;
 }
@@ -112,8 +133,40 @@ export interface DroppedPayload {
   y: number;
   vx: number;
   vy: number;
-  kind: 'crate' | 'water';
+  kind: 'crate' | 'water' | 'raft';
   active: boolean;
+}
+
+export interface LightningState {
+  cellId: string;
+  nextStrikeAt: number; // runtime clock seconds
+  warnStart: number; // when the warning flash began (-1 = none)
+  strikeX: number;
+  boltUntil: number; // bolt visible until this time
+}
+
+/** Per-attempt mutable state for rescue and weather, alongside the aircraft. */
+export interface MissionRuntime {
+  clock: number;
+  boarded: Record<string, number>; // Survivors taken from each Rescue Site
+  passengers: number;
+  delivered: number; // Survivors carried to safety (incl. Life Raft Drops)
+  boardTimer: number;
+  unloadTimer: number;
+  engineOutTimer: number;
+  lightningHits: number;
+  lightning: LightningState[];
+  turbPitch: number;
+  turbVy: number;
+  turbTimer: number;
+  shake: number;
+}
+
+export interface SavedRuntime {
+  boarded: Record<string, number>;
+  passengers: number;
+  delivered: number;
+  lightningHits: number;
 }
 
 export type FlightPhase = 'TAKEOFF' | 'MISSION' | 'APPROACH' | 'LANDED';
@@ -142,6 +195,9 @@ export interface LandingReport {
   fuelRemaining: number;
   elapsedTime: number;
   attemptsUsed: number;
+  survivorsRescued?: number;
+  rescueBonus?: number;
+  lightningHits?: number;
 }
 
 export interface SavedCheckpoint {
@@ -152,6 +208,7 @@ export interface SavedCheckpoint {
   elapsedTime: number;
   phase: FlightPhase;
   savedAt: string;
+  runtime?: SavedRuntime;
 }
 
 export interface MissionRecord {

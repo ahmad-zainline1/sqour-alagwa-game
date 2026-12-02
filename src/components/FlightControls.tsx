@@ -5,16 +5,19 @@ import {
   CircleDot,
   Droplets,
   Gauge,
+  LifeBuoy,
   Minus,
   Package,
   Plus,
 } from 'lucide-react';
+import { DropKind } from '../game/runtime';
 import { AircraftState, ControlInput, MissionConfig } from '../types/game';
 
 interface FlightControlsProps {
   mission: MissionConfig;
   aircraft: AircraftState;
   nearDropTarget: boolean;
+  dropKind: DropKind;
   onControlChange: (key: keyof ControlInput, pressed: boolean) => void;
   onSetThrottlePreset: (value: number) => void;
   onToggleGear: () => void;
@@ -26,6 +29,7 @@ export function FlightControls({
   mission,
   aircraft,
   nearDropTarget,
+  dropKind,
   onControlChange,
   onSetThrottlePreset,
   onToggleGear,
@@ -47,7 +51,18 @@ export function FlightControls({
   });
 
   const throttlePct = Math.round(aircraft.throttle);
-  const isFireMission = mission.objectives.some((o) => o.type === 'fire');
+  const dropLabel =
+    dropKind === 'water'
+      ? nearDropTarget
+        ? 'أطلق الماء الآن!'
+        : 'إطلاق الماء'
+      : dropKind === 'raft'
+        ? nearDropTarget
+          ? 'ألقِ القارب الآن!'
+          : 'إلقاء قارب النجاة'
+        : nearDropTarget
+          ? 'أسقط الحمولة الآن!'
+          : 'إنزال الحمولة';
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between p-3 sm:p-5">
@@ -101,20 +116,14 @@ export function FlightControls({
                   : 'border-slate-600 bg-[#0B1320]/88 text-slate-100 hover:border-amber-400/60'
               }`}
             >
-              {isFireMission ? (
+              {dropKind === 'water' ? (
                 <Droplets className="h-4 w-4" />
+              ) : dropKind === 'raft' ? (
+                <LifeBuoy className="h-4 w-4" />
               ) : (
                 <Package className="h-4 w-4" />
               )}
-              <span>
-                {nearDropTarget
-                  ? isFireMission
-                    ? 'أطلق الماء الآن!'
-                    : 'أسقط الحمولة الآن!'
-                  : isFireMission
-                    ? 'إطلاق الماء'
-                    : 'إنزال الحمولة'}
-              </span>
+              <span>{dropLabel}</span>
             </button>
           )}
 

@@ -5,6 +5,15 @@ import {
 } from '../game/physics';
 import { renderFlightScene } from '../game/renderer';
 import {
+  createRuntime,
+  DropKind,
+  getDropKind,
+  getRescueHudInfo,
+  RescueHudInfo,
+  toSavedRuntime,
+} from '../game/runtime';
+import { getStripAt } from '../game/terrain';
+import {
   AircraftState,
   ControlInput,
   DroppedPayload,
@@ -12,6 +21,7 @@ import {
   GameScreen,
   LandingReport,
   MissionConfig,
+  MissionRuntime,
   Particle,
   SavedCheckpoint,
 } from '../types/game';
@@ -49,6 +59,9 @@ export function GameCanvas({
   );
   const completedIdsRef = useRef<Set<string>>(
     new Set(initialCheckpoint?.completedObjectiveIds ?? [])
+  );
+  const runtimeRef = useRef<MissionRuntime>(
+    createRuntime(mission, initialCheckpoint?.runtime)
   );
   const payloadsRef = useRef<DroppedPayload[]>([]);
   const particlesRef = useRef<Particle[]>([]);
@@ -92,6 +105,27 @@ export function GameCanvas({
   const [notice, setNotice] = useState<string | null>(null);
   const [saveToast, setSaveToast] = useState<boolean>(false);
   const [nearDropTarget, setNearDropTarget] = useState<boolean>(false);
+  const [dropKind, setDropKind] = useState<DropKind>(() =>
+    getDropKind(mission, aircraftRef.current.x, completedIdsRef.current)
+  );
+  const [rescueInfo, setRescueInfo] = useState<RescueHudInfo>(() =>
+    getRescueHudInfo(mission, runtimeRef.current, elapsedRef.current, null)
+  );
+
+  const syncRescueHud = useCallback(() => {
+    const plane = aircraftRef.current;
+    const strip =
+      plane.onGround && plane.speed < 6 ? getStripAt(mission, plane.x) : null;
+    const stripKind =
+      strip?.kind === 'rescue'
+        ? 'rescue'
+        : strip?.kind === 'hospital' || strip?.kind === 'landing'
+          ? 'hospital'
+          : null;
+    setRescueInfo(
+      getRescueHudInfo(mission, runtimeRef.current, elapsedRef.current, stripKind)
+    );
+  }, [mission]);
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -129,6 +163,7 @@ export function GameCanvas({
       : createInitialAircraft(mission);
     aircraftRef.current = startPlane;
     completedIdsRef.current = new Set(initialCheckpoint?.completedObjectiveIds ?? []);
+    runtimeRef.current = createRuntime(mission, initialCheckpoint?.runtime);
     payloadsRef.current = [];
     particlesRef.current = [];
     elapsedRef.current = initialCheckpoint?.elapsedTime ?? 0;
@@ -136,6 +171,7 @@ export function GameCanvas({
       x: Math.max(0, startPlane.x - 220),
       y: Math.max(0, startPlane.y - 160),
     };
+    syncRescueHud();
     const initAttempts = initialCheckpoint?.attemptsLeft ?? mission.maxAttempts;
     attemptsLeftRef.current = initAttempts;
     setAttemptsLeft(initAttempts);
@@ -145,7 +181,7 @@ export function GameCanvas({
     setCrashReason(null);
     setVictoryReport(null);
     syncScreen('PLAYING');
-  }, [mission, initialCheckpoint, syncScreen]);
+  }, [mission, initialCheckpoint, syncScreen, syncRescueHud]);
 
   // Actions
   const handleControlChange = useCallback(
@@ -197,14 +233,13 @@ export function GameCanvas({
     if (now - lastDropTimeRef.current < 450) return;
     lastDropTimeRef.current = now;
 
-    const isFire = mission.objectives.some((o) => o.type === 'fire');
     payloadsRef.current.push({
       id: `p-${now}`,
       x: plane.x,
       y: plane.y - 6,
       vx: plane.vx * 0.45,
       vy: -24,
-      kind: isFire ? 'water' : 'crate',
+      kind: getDropKind(mission, plane.x, completedIdsRef.current),
       active: true,
     });
     flightAudio.playDrop();
@@ -219,6 +254,7 @@ export function GameCanvas({
       elapsedTime: elapsedRef.current,
       phase,
       savedAt: new Date().toISOString(),
+      runtime: toSavedRuntime(runtimeRef.current),
     };
     onSaveCheckpoint(cp);
     setSaveToast(true);
@@ -235,6 +271,7 @@ export function GameCanvas({
     const freshPlane = createInitialAircraft(mission);
     aircraftRef.current = freshPlane;
     completedIdsRef.current = new Set();
+    runtimeRef.current = createRuntime(mission);
     payloadsRef.current = [];
     particlesRef.current = [];
     elapsedRef.current = 0;
@@ -246,8 +283,9 @@ export function GameCanvas({
     setHudAircraft({ ...freshPlane });
     setCompletedSnapshot([]);
     setCrashReason(null);
+    syncRescueHud();
     syncScreen('PLAYING');
-  }, [mission, syncScreen]);
+  }, [mission, syncScreen, syncRescueHud]);
 
   const handleRestartMissionFresh = useCallback(() => {
     attemptsLeftRef.current = mission.maxAttempts;
@@ -262,6 +300,7 @@ export function GameCanvas({
     completedIdsRef.current = new Set(
       checkpointForThisMission.completedObjectiveIds
     );
+    runtimeRef.current = createRuntime(mission, checkpointForThisMission.runtime);
     payloadsRef.current = [];
     particlesRef.current = [];
     elapsedRef.current = checkpointForThisMission.elapsedTime;
@@ -273,8 +312,9 @@ export function GameCanvas({
     setHudAircraft({ ...aircraftRef.current });
     setCompletedSnapshot(Array.from(completedIdsRef.current));
     setCrashReason(null);
+    syncRescueHud();
     syncScreen('PLAYING');
-  }, [checkpointForThisMission, syncScreen]);
+  }, [checkpointForThisMission, mission, syncScreen, syncRescueHud]);
 
   // Keyboard Controls (PC Support)
   useEffect(() => {
@@ -404,7 +444,8 @@ export function GameCanvas({
               particlesRef.current,
               dt,
               elapsedRef.current,
-              attemptsUsed
+              attemptsUsed,
+              runtimeRef.current
             );
 
             aircraftRef.current = result.aircraft;
@@ -421,6 +462,15 @@ export function GameCanvas({
 
             if (result.justTouchedDown) {
               flightAudio.playTouchdown();
+            }
+
+            if (result.lightningHit) {
+              flightAudio.playWarningBeep();
+              syncRescueHud();
+            }
+
+            if (result.rescueUpdated) {
+              syncRescueHud();
             }
 
             if (result.newlyCompletedObjectiveIds.length > 0) {
@@ -456,12 +506,16 @@ export function GameCanvas({
               lastHudSyncRef.current = now;
               setHudAircraft({ ...result.aircraft });
               setPhase(result.phase);
+              syncRescueHud();
 
               if (mission.hasDropAction) {
+                setDropKind(
+                  getDropKind(mission, result.aircraft.x, completedIdsRef.current)
+                );
                 const isNear = mission.objectives.some(
                   (obj) =>
                     !completedIdsRef.current.has(obj.id) &&
-                    (obj.type === 'drop' || obj.type === 'fire') &&
+                    (obj.type === 'drop' || obj.type === 'fire' || obj.type === 'raft') &&
                     Math.abs(result.aircraft.x - obj.x) <= obj.radius * 1.45 &&
                     result.aircraft.y > obj.y + 20 &&
                     result.aircraft.y < obj.y + 390
@@ -485,7 +539,8 @@ export function GameCanvas({
               ? 'APPROACH'
               : 'MISSION',
             timeSecRef.current,
-            cameraRef.current
+            cameraRef.current,
+            runtimeRef.current
           );
 
           ctx.restore();
@@ -500,7 +555,17 @@ export function GameCanvas({
       window.cancelAnimationFrame(rafId);
       flightAudio.stopEngine();
     };
-  }, [mission, onVictory, showNotice, syncScreen]);
+  }, [mission, onVictory, showNotice, syncScreen, syncRescueHud]);
+
+  // Dev-only test hook: lets a browser session inspect and move the plane.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const w = window as unknown as Record<string, unknown>;
+    w.__sqour = { aircraftRef, runtimeRef, completedIdsRef, elapsedRef, mission };
+    return () => {
+      delete w.__sqour;
+    };
+  }, [mission]);
 
   const completedIdSet = new Set(completedSnapshot);
 
@@ -520,6 +585,7 @@ export function GameCanvas({
         completedCount={completedSnapshot.length}
         completedIds={completedIdSet}
         attemptsLeft={attemptsLeft}
+        rescue={rescueInfo}
         muted={muted}
         notice={notice}
         saveToast={saveToast}
@@ -533,6 +599,7 @@ export function GameCanvas({
           mission={mission}
           aircraft={hudAircraft}
           nearDropTarget={nearDropTarget}
+          dropKind={dropKind}
           onControlChange={handleControlChange}
           onSetThrottlePreset={handleSetThrottlePreset}
           onToggleGear={handleToggleGear}

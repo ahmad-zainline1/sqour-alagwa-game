@@ -1,12 +1,17 @@
-import { MissionConfig, TerrainPoint } from '../types/game';
+import { MissionConfig } from '../types/game';
+import { getTerrainHeight } from '../game/terrain';
+import { EXTRA_MISSIONS } from './stages';
+
+export { getTerrainHeight };
 
 export const DIFFICULTY_LABELS: Record<MissionConfig['difficulty'], string> = {
   easy: 'سهل',
   medium: 'متوسط',
   hard: 'صعب',
+  expert: 'خبير',
 };
 
-export const MISSIONS: MissionConfig[] = [
+const CORE_MISSIONS: MissionConfig[] = [
   {
     id: 1,
     title: 'رحلة التدريب الساحلية',
@@ -177,7 +182,7 @@ export const MISSIONS: MissionConfig[] = [
     ],
     windZones: [
       { id: 'm3-w1', x: 2200, y: 340, width: 450, height: 260, forceX: -18, forceY: 24, kind: 'gust' },
-      { id: 'm3-w2', x: 4450, y: 360, width: 480, height: 260, forceX: -20, forceY: -18, kind: 'storm' },
+      { id: 'm3-w2', x: 4450, y: 360, width: 480, height: 260, forceX: -20, forceY: -18, kind: 'strong' },
     ],
     sky: {
       top: '#24314A',
@@ -241,8 +246,8 @@ export const MISSIONS: MissionConfig[] = [
       { id: 'm4-b5', type: 'beacon', x: 6000, y: 520, radius: 68, label: 'منارة القاعدة 5' },
     ],
     windZones: [
-      { id: 'm4-w1', x: 2050, y: 260, width: 520, height: 290, forceX: -26, forceY: -22, kind: 'storm' },
-      { id: 'm4-w2', x: 3950, y: 440, width: 540, height: 310, forceX: -28, forceY: 26, kind: 'storm' },
+      { id: 'm4-w1', x: 2050, y: 260, width: 520, height: 290, forceX: -26, forceY: -22, kind: 'strong' },
+      { id: 'm4-w2', x: 3950, y: 440, width: 540, height: 310, forceX: -28, forceY: 26, kind: 'strong' },
       { id: 'm4-w3', x: 5400, y: 340, width: 460, height: 240, forceX: -22, forceY: -16, kind: 'gust' },
     ],
     sky: {
@@ -307,8 +312,8 @@ export const MISSIONS: MissionConfig[] = [
       { id: 'm5-d2', type: 'drop', x: 6450, y: 280, radius: 105, label: 'محطة الرادار 4' },
     ],
     windZones: [
-      { id: 'm5-w1', x: 2550, y: 530, width: 520, height: 320, forceX: -30, forceY: -26, kind: 'storm' },
-      { id: 'm5-w2', x: 5350, y: 490, width: 520, height: 300, forceX: -32, forceY: 28, kind: 'storm' },
+      { id: 'm5-w1', x: 2550, y: 530, width: 520, height: 320, forceX: -30, forceY: -26, kind: 'strong' },
+      { id: 'm5-w2', x: 5350, y: 490, width: 520, height: 300, forceX: -32, forceY: 28, kind: 'strong' },
     ],
     sky: {
       top: '#040914',
@@ -371,8 +376,8 @@ export const MISSIONS: MissionConfig[] = [
       { id: 'm6-r3', type: 'ring', x: 6600, y: 310, radius: 62, label: 'بوابة الحاملة 5' },
     ],
     windZones: [
-      { id: 'm6-w1', x: 2100, y: 300, width: 580, height: 340, forceX: -32, forceY: 26, kind: 'storm' },
-      { id: 'm6-w2', x: 4800, y: 360, width: 640, height: 380, forceX: -35, forceY: -28, kind: 'storm' },
+      { id: 'm6-w1', x: 2100, y: 300, width: 580, height: 340, forceX: -32, forceY: 26, kind: 'strong' },
+      { id: 'm6-w2', x: 4800, y: 360, width: 640, height: 380, forceX: -35, forceY: -28, kind: 'strong' },
       { id: 'm6-w3', x: 6050, y: 220, width: 460, height: 260, forceX: -24, forceY: -14, kind: 'gust' },
     ],
     sky: {
@@ -392,34 +397,8 @@ export const MISSIONS: MissionConfig[] = [
   },
 ];
 
+export const MISSIONS: MissionConfig[] = [...CORE_MISSIONS, ...EXTRA_MISSIONS];
+
 export function getMissionById(id: number): MissionConfig {
   return MISSIONS.find((m) => m.id === id) ?? MISSIONS[0];
-}
-
-export function getTerrainHeight(mission: MissionConfig, x: number): number {
-  const { departureRunway, landingRunway, terrainPoints } = mission;
-
-  // Flat exact surface on runways (including aircraft carrier deck)
-  if (x >= departureRunway.xStart - 25 && x <= departureRunway.xEnd + 25) {
-    return departureRunway.y;
-  }
-  if (x >= landingRunway.xStart && x <= landingRunway.xEnd) {
-    return landingRunway.y;
-  }
-
-  if (x <= terrainPoints[0].x) return terrainPoints[0].y;
-  const last = terrainPoints[terrainPoints.length - 1];
-  if (x >= last.x) return last.y;
-
-  for (let i = 0; i < terrainPoints.length - 1; i++) {
-    const p1: TerrainPoint = terrainPoints[i];
-    const p2: TerrainPoint = terrainPoints[i + 1];
-    if (x >= p1.x && x <= p2.x) {
-      const t = (x - p1.x) / (p2.x - p1.x);
-      // Smooth cosine interpolation for rolling hills
-      const smoothT = (1 - Math.cos(t * Math.PI)) * 0.5;
-      return p1.y + (p2.y - p1.y) * smoothT;
-    }
-  }
-  return 60;
 }

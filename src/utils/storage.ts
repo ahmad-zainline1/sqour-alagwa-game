@@ -3,6 +3,7 @@ import {
   PlayerSaveData,
   SavedCheckpoint,
 } from '../types/game';
+import { MISSIONS } from '../data/missions';
 
 const STORAGE_KEY = 'skyfalcon_flight_save_v1';
 
@@ -14,19 +15,28 @@ export function getDefaultSaveData(): PlayerSaveData {
   };
 }
 
+/** Unlock the stage after any completed one, e.g. stage 7 for players who finished stage 6 before it existed. */
+function migrateUnlocked(data: PlayerSaveData): PlayerSaveData {
+  let unlocked = Math.max(1, Math.min(MISSIONS.length, Math.floor(data.unlockedMissionId)));
+  while (data.records[unlocked]?.completed && unlocked < MISSIONS.length) {
+    unlocked++;
+  }
+  return { ...data, unlockedMissionId: unlocked };
+}
+
 export function loadSaveData(): PlayerSaveData {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return getDefaultSaveData();
     const parsed = JSON.parse(raw) as Partial<PlayerSaveData>;
-    return {
+    return migrateUnlocked({
       unlockedMissionId:
         typeof parsed.unlockedMissionId === 'number' && parsed.unlockedMissionId >= 1
           ? parsed.unlockedMissionId
           : 1,
       records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {},
       checkpoint: parsed.checkpoint ?? null,
-    };
+    });
   } catch {
     return getDefaultSaveData();
   }
@@ -123,11 +133,11 @@ export function importSaveCode(code: string): PlayerSaveData | null {
     const json = new TextDecoder().decode(bytes);
     const parsed = JSON.parse(json) as Partial<PlayerSaveData>;
     if (typeof parsed.unlockedMissionId !== 'number') return null;
-    const sanitized: PlayerSaveData = {
-      unlockedMissionId: Math.max(1, Math.min(6, Math.floor(parsed.unlockedMissionId))),
+    const sanitized: PlayerSaveData = migrateUnlocked({
+      unlockedMissionId: Math.max(1, Math.min(MISSIONS.length, Math.floor(parsed.unlockedMissionId))),
       records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {},
       checkpoint: parsed.checkpoint ?? null,
-    };
+    });
     persistSaveData(sanitized);
     return sanitized;
   } catch {

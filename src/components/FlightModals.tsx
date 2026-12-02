@@ -267,6 +267,30 @@ export function FlightModals({
                 <span className="font-sans text-xs text-slate-400">ثانية</span>
               </div>
             </div>
+            {victoryReport.survivorsRescued !== undefined && (
+              <>
+                <div>
+                  <div className="text-xs text-slate-400">الناجون الذين تم إنقاذهم</div>
+                  <div className="cockpit-num mt-0.5 text-base font-bold text-orange-300">
+                    {victoryReport.survivorsRescued}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-400">مكافأة الإنقاذ</div>
+                  <div className="cockpit-num mt-0.5 text-base font-bold text-amber-300">
+                    +{(victoryReport.rescueBonus ?? 0).toLocaleString('en-US')}
+                  </div>
+                </div>
+              </>
+            )}
+            {(victoryReport.lightningHits ?? 0) > 0 && (
+              <div>
+                <div className="text-xs text-slate-400">الصواعق</div>
+                <div className="cockpit-num mt-0.5 text-base font-bold text-yellow-300">
+                  ⚡ {victoryReport.lightningHits}
+                </div>
+              </div>
+            )}
           </div>
 
           <p className="mt-3 text-center text-xs text-slate-400">

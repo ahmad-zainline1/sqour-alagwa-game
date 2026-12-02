@@ -7,6 +7,7 @@ import {
   X,
 } from 'lucide-react';
 import { getTerrainHeight } from '../data/missions';
+import { RescueHudInfo } from '../game/runtime';
 import {
   AircraftState,
   FlightPhase,
@@ -25,6 +26,7 @@ interface FlightHUDProps {
   muted: boolean;
   notice: string | null;
   saveToast: boolean;
+  rescue: RescueHudInfo;
   onSaveStage: () => void;
   onToggleMute: () => void;
   onPause: () => void;
@@ -83,9 +85,17 @@ function getSpeedState(
   };
 }
 
-function getPhaseLabel(phase: FlightPhase, hasDrop: boolean): string {
+function formatClock(totalSec: number): string {
+  const sec = Math.max(0, Math.ceil(totalSec));
+  const m = Math.floor(sec / 60);
+  const r = sec % 60;
+  return `${m}:${r.toString().padStart(2, '0')}`;
+}
+
+function getPhaseLabel(phase: FlightPhase, hasDrop: boolean, hasRescue: boolean): string {
   if (phase === 'TAKEOFF') return 'المرحلة 1: ارفع السرعة ثم ارفع المقدمة للإقلاع';
   if (phase === 'MISSION') {
+    if (hasRescue) return 'المرحلة 2: اهبط في مواقع الإنقاذ وتوقف حتى يصعد الناجون';
     return hasDrop
       ? 'المرحلة 2: نفّذ المهام وأسقط الحمولة فوق الأهداف'
       : 'المرحلة 2: اعبر جميع النقاط والأهداف الجوية';
@@ -107,10 +117,57 @@ export function FlightHUD({
   muted,
   notice,
   saveToast,
+  rescue,
   onSaveStage,
   onToggleMute,
   onPause,
 }: FlightHUDProps) {
+  const showCapacity = rescue.capacity < 99;
+  const hasRescueSites = mission.objectives.some((o) => o.type === 'rescue');
+  const deadlineUrgent = rescue.deadlineLeft !== null && rescue.deadlineLeft < 30;
+  // HUD re-renders ~15 times a second in flight, so a time-based opacity gives a flicker.
+  const flickerOpacity = rescue.engineOut ? (Math.floor(Date.now() / 90) % 2 === 0 ? 0.35 : 1) : 1;
+  const rescueItems = rescue.hasRescue ? (
+    <>
+      <span aria-hidden="true" className="text-slate-600">
+        ·
+      </span>
+      {hasRescueSites && (
+        <>
+          <span>
+            الركاب{' '}
+            <strong className="cockpit-num text-orange-300">
+              {rescue.passengers}
+              {showCapacity ? `/${rescue.capacity}` : ''}
+            </strong>
+          </span>
+          <span aria-hidden="true" className="text-slate-600">
+            ·
+          </span>
+        </>
+      )}
+      <span>
+        تم إنقاذ{' '}
+        <strong className="cockpit-num text-emerald-300">
+          {rescue.delivered}/{rescue.totalSurvivors}
+        </strong>
+      </span>
+    </>
+  ) : null;
+  const deadlineItem =
+    rescue.deadlineLeft !== null ? (
+      <>
+        <span aria-hidden="true" className="text-slate-600">
+          ·
+        </span>
+        <span className={deadlineUrgent ? 'animate-pulse text-red-400' : ''}>
+          المهلة{' '}
+          <strong className={`cockpit-num ${deadlineUrgent ? 'text-red-400' : 'text-white'}`}>
+            {formatClock(rescue.deadlineLeft)}
+          </strong>
+        </span>
+      </>
+    ) : null;
   const speedInt = Math.round(aircraft.speed);
   const altInt = Math.max(0, Math.round(aircraft.y - 28));
   const fuelInt = Math.round(aircraft.fuel);
@@ -138,7 +195,12 @@ export function FlightHUD({
       {/* Top Cockpit Bar */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-2.5 sm:p-4">
         {/* Right side in RTL: Primary Airspeed Indicator + Flight Instruments */}
-        <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-slate-700/80 bg-[#0B1320]/88 px-3 py-2 backdrop-blur-md sm:gap-4 sm:px-4">
+        <div
+          className={`pointer-events-auto flex items-center gap-3 rounded-xl border bg-[#0B1320]/88 px-3 py-2 backdrop-blur-md sm:gap-4 sm:px-4 ${
+            rescue.engineOut ? 'border-red-500/80' : 'border-slate-700/80'
+          }`}
+          style={{ opacity: flickerOpacity }}
+        >
           {/* Speedometer Arc + Live Numeric Speed */}
           <div className="flex items-center gap-2.5">
             <div className="relative h-14 w-14 shrink-0 sm:h-16 sm:w-16">
@@ -264,9 +326,11 @@ export function FlightHUD({
                 {attemptsLeft}/{mission.maxAttempts}
               </strong>
             </span>
+            {rescueItems}
+            {deadlineItem}
           </div>
           <div className="mt-1 text-xs font-medium text-slate-300">
-            {getPhaseLabel(phase, mission.hasDropAction)}
+            {getPhaseLabel(phase, mission.hasDropAction, hasRescueSites)}
           </div>
         </div>
 
@@ -304,8 +368,8 @@ export function FlightHUD({
       </div>
 
       {/* Compact Mobile/Tablet Status Sub-row */}
-      <div className="pointer-events-none fixed inset-x-0 top-[76px] z-20 flex justify-center px-3 lg:hidden">
-        <div className="flex items-center gap-2.5 rounded-lg border border-slate-700/70 bg-[#0B1320]/80 px-3 py-1 text-[11px] text-slate-200 backdrop-blur-sm">
+      <div className="pointer-events-none fixed inset-x-0 top-[76px] z-20 flex justify-center px-3 sm:top-[104px] lg:hidden">
+        <div className="flex max-w-full flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 rounded-lg border border-slate-700/70 bg-[#0B1320]/80 px-3 py-1 text-[11px] text-slate-200 backdrop-blur-sm">
           <span>
             الأهداف{' '}
             <strong className="cockpit-num text-amber-400">
@@ -330,15 +394,41 @@ export function FlightHUD({
           <span>
             المحاولات <strong className="cockpit-num">{attemptsLeft}</strong>
           </span>
+          {rescueItems}
+          {deadlineItem}
         </div>
       </div>
 
       {/* Live Warnings / Notices / Save Confirmation */}
-      <div className="pointer-events-none fixed inset-x-0 top-[106px] z-20 flex flex-col items-center gap-2 px-4 sm:top-[92px]">
+      <div className="pointer-events-none fixed inset-x-0 top-[112px] z-20 flex flex-col items-center gap-2 px-4 sm:top-[150px] lg:top-[100px]">
         {saveToast && (
           <div className="rounded-lg border border-emerald-500/60 bg-emerald-950/90 px-4 py-1.5 text-xs font-bold text-emerald-200 backdrop-blur-md">
             تم حفظ المرحلة والموقع الحالي بنجاح
           </div>
+        )}
+
+        {rescue.engineOut && (
+          <div className="rounded-lg border border-red-500/80 bg-red-950/90 px-4 py-1.5 text-xs font-bold text-red-100 backdrop-blur-md">
+            ⚡ صاعقة! توقف المحرك مؤقتاً
+          </div>
+        )}
+
+        {rescue.boardProgress >= 0 && (
+          <HudProgress
+            label="جارٍ صعود الناجين…"
+            progress={rescue.boardProgress}
+            colorClass="bg-orange-400"
+            borderClass="border-orange-500/60"
+          />
+        )}
+
+        {rescue.unloadProgress >= 0 && (
+          <HudProgress
+            label="جارٍ إنزال الناجين في المستشفى…"
+            progress={rescue.unloadProgress}
+            colorClass="bg-emerald-400"
+            borderClass="border-emerald-500/60"
+          />
         )}
 
         {aircraft.stallWarning && !aircraft.onGround && (
@@ -428,6 +518,37 @@ export function FlightHUD({
   );
 }
 
+function HudProgress({
+  label,
+  progress,
+  colorClass,
+  borderClass,
+}: {
+  label: string;
+  progress: number;
+  colorClass: string;
+  borderClass: string;
+}) {
+  return (
+    <div
+      className={`w-56 rounded-lg border bg-[#0B1320]/90 px-3 py-1.5 text-xs font-bold text-slate-100 backdrop-blur-md ${borderClass}`}
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(progress * 100)}
+      aria-label={label}
+    >
+      <div className="text-center">{label}</div>
+      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+        <div
+          className={`h-full rounded-full ${colorClass}`}
+          style={{ width: `${Math.round(progress * 100)}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 function FlightMinimap({
   mission,
   aircraft,
@@ -459,6 +580,32 @@ function FlightMinimap({
         {/* Terrain silhouette */}
         <polygon points={points.join(' ')} fill="#1E293B" stroke="#475569" strokeWidth="1" />
 
+        {/* Storm Cells */}
+        {(mission.stormCells ?? []).map((c) => (
+          <rect
+            key={c.id}
+            x={sx(c.x)}
+            y={sy(c.y + c.height)}
+            width={Math.max(1, sx(c.x + c.width) - sx(c.x))}
+            height={Math.max(1, sy(c.y) - sy(c.y + c.height))}
+            fill={c.kind === 'ash' ? '#78716C' : c.kind === 'snow' ? '#E2E8F0' : '#64748B'}
+            opacity={0.28}
+            rx={2}
+          />
+        ))}
+
+        {/* Hospital Strip */}
+        {mission.hospitalRunway && (
+          <line
+            x1={sx(mission.hospitalRunway.xStart)}
+            y1={sy(mission.hospitalRunway.y)}
+            x2={sx(mission.hospitalRunway.xEnd)}
+            y2={sy(mission.hospitalRunway.y)}
+            stroke="#F87171"
+            strokeWidth="3"
+          />
+        )}
+
         {/* Departure & Landing Runways */}
         <line
           x1={sx(mission.departureRunway.xStart)}
@@ -480,6 +627,19 @@ function FlightMinimap({
         {/* Objectives */}
         {objectives.map((obj) => {
           const done = completedIds.has(obj.id);
+          if (obj.type === 'rescue') {
+            return (
+              <rect
+                key={obj.id}
+                x={sx(obj.x) - 3.5}
+                y={sy(obj.y) - 7}
+                width={7}
+                height={7}
+                fill={done ? '#10B981' : '#FB923C'}
+                opacity={done ? 0.45 : 1}
+              />
+            );
+          }
           return (
             <circle
               key={obj.id}

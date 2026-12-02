@@ -1,4 +1,3 @@
-import { getTerrainHeight } from '../data/missions';
 import {
   AircraftState,
   ControlInput,
@@ -7,8 +6,24 @@ import {
   LandingReport,
   MissionConfig,
   MissionObjective,
+  MissionRuntime,
   Particle,
 } from '../types/game';
+import {
+  BOARD_TIME,
+  ENGINE_OUT_TIME,
+  getCapacity,
+  getRunwayGrip,
+  getSiteRemaining,
+  getStormCellsAt,
+  isRescueObjective,
+  LIGHTNING_BOLT_TIME,
+  LIGHTNING_STRIKE_RADIUS,
+  LIGHTNING_WARN_TIME,
+  missionHasRescue,
+  UNLOAD_TIME,
+} from './runtime';
+import { getStripAt, getTerrainHeight } from './terrain';
 
 const WORLD_SPEED_FACTOR = 0.65; // Converts km/h to world meters/sec
 const MAX_PITCH = 0.72; // ~41 deg
@@ -46,6 +61,8 @@ export interface PhysicsStepResult {
   newlyCompletedObjectiveIds: string[];
   justTouchedDown: boolean;
   noticeText: string | null;
+  lightningHit: boolean;
+  rescueUpdated: boolean;
 }
 
 export function isOnRunway(
@@ -59,7 +76,8 @@ export function computeLandingReport(
   mission: MissionConfig,
   aircraft: AircraftState,
   elapsedTime: number,
-  attemptsUsed: number
+  attemptsUsed: number,
+  runtime?: MissionRuntime
 ): LandingReport {
   const tdSpeed = aircraft.touchdownSpeed ?? 155;
   const tdRate = Math.abs(aircraft.touchdownRate ?? 18);
@@ -75,11 +93,23 @@ export function computeLandingReport(
   }
 
   const difficultyMultiplier =
-    mission.difficulty === 'hard' ? 1.5 : mission.difficulty === 'medium' ? 1.25 : 1;
+    mission.difficulty === 'expert'
+      ? 1.8
+      : mission.difficulty === 'hard'
+        ? 1.5
+        : mission.difficulty === 'medium'
+          ? 1.25
+          : 1;
   const fuelBonus = Math.round(aircraft.fuel * 8);
   const attemptBonus = Math.max(0, (mission.maxAttempts - attemptsUsed) * 200);
+  const hasRescue = missionHasRescue(mission);
+  const delivered = runtime?.delivered ?? 0;
+  const deadlineLeft =
+    mission.rescueDeadline != null ? Math.max(0, mission.rescueDeadline - elapsedTime) : 0;
+  const rescueBonus = hasRescue ? delivered * 150 + Math.round(deadlineLeft * 10) : 0;
+  const lightningHits = runtime?.lightningHits ?? 0;
   const rawScore = Math.round(
-    (1000 + smoothnessBonus + fuelBonus + attemptBonus) * difficultyMultiplier
+    (1000 + smoothnessBonus + fuelBonus + attemptBonus + rescueBonus) * difficultyMultiplier
   );
 
   let stars: 1 | 2 | 3 = 1;
@@ -91,6 +121,10 @@ export function computeLandingReport(
   if (ratingLabel === 'هبوط ممتاز' && attemptsUsed === 1 && aircraft.fuel >= 25) {
     stars = 3;
   }
+  // More than two Lightning Strikes rules out a perfect rating
+  if (lightningHits > 2 && stars === 3) {
+    stars = 2;
+  }
 
   return {
     ratingLabel,
@@ -100,6 +134,9 @@ export function computeLandingReport(
     fuelRemaining: Math.round(aircraft.fuel),
     elapsedTime: Math.round(elapsedTime),
     attemptsUsed,
+    survivorsRescued: hasRescue ? delivered : undefined,
+    rescueBonus: hasRescue ? rescueBonus : undefined,
+    lightningHits: lightningHits > 0 ? lightningHits : undefined,
   };
 }
 
@@ -113,7 +150,8 @@ export function stepFlightPhysics(
   particles: Particle[],
   dt: number,
   elapsedTime: number,
-  attemptsUsed: number
+  attemptsUsed: number,
+  rt: MissionRuntime
 ): PhysicsStepResult {
   const plane: AircraftState = { ...prev };
   const newlyCompletedObjectiveIds: string[] = [];
@@ -121,6 +159,13 @@ export function stepFlightPhysics(
   let victoryReport: LandingReport | null = null;
   let justTouchedDown = false;
   let noticeText: string | null = null;
+  let lightningHit = false;
+  let rescueUpdated = false;
+  const capacity = getCapacity(mission);
+
+  rt.clock += dt;
+  if (rt.engineOutTimer > 0) rt.engineOutTimer = Math.max(0, rt.engineOutTimer - dt);
+  const engineOut = rt.engineOutTimer > 0;
 
   // 1. Throttle control
   const throttleRate = 62; // % per second
@@ -136,6 +181,9 @@ export function stepFlightPhysics(
 
   plane.braking = input.brake;
 
+  // Engine stops for a moment after a Lightning Strike
+  const thrust = engineOut ? 0 : plane.throttle;
+
   // 2. Fuel consumption
   if (!plane.onGround || plane.throttle > 8) {
     const drain =
@@ -145,13 +193,12 @@ export function stepFlightPhysics(
 
   // 3. Propeller spin
   plane.propAngle =
-    (plane.propAngle + (0.25 + (plane.throttle / 100) * 1.4 + plane.speed * 0.005) * dt * 28) %
+    (plane.propAngle + (0.25 + (thrust / 100) * 1.4 + plane.speed * 0.005) * dt * 28) %
     (Math.PI * 2);
 
   const onDepRunway = isOnRunway(plane.x, mission.departureRunway);
   const onLandRunway = isOnRunway(plane.x, mission.landingRunway);
-  const onAnyRunway = onDepRunway || onLandRunway;
-  const groundY = getTerrainHeight(mission, plane.x);
+  const onAnyRunway = getStripAt(mission, plane.x) !== null;
 
   // 4. Wind calculation
   let windX = mission.windBaseX;
@@ -170,25 +217,84 @@ export function stepFlightPhysics(
     }
   }
 
+  // 4b. Turbulence inside Storm Cells
+  let turbulence = 0;
+  if (!plane.onGround) {
+    for (const c of getStormCellsAt(mission, plane.x, plane.y)) {
+      turbulence = Math.max(turbulence, c.turbulence);
+    }
+  }
+  if (turbulence > 0) {
+    rt.turbTimer -= dt;
+    if (rt.turbTimer <= 0) {
+      rt.turbTimer = 0.3 + Math.random() * 0.4;
+      rt.turbPitch = (Math.random() - 0.5) * 1.5 * turbulence;
+      rt.turbVy = (Math.random() - 0.5) * 100 * turbulence;
+    }
+    rt.shake = Math.max(rt.shake, turbulence);
+  } else {
+    rt.turbPitch = 0;
+    rt.turbVy = 0;
+  }
+  rt.shake = Math.max(0, rt.shake - dt * 1.6);
+
+  // 4c. Lightning cycle: warning flash, then the strike lands at strikeX
+  for (const ls of rt.lightning) {
+    const cell = mission.stormCells?.find((c) => c.id === ls.cellId);
+    if (!cell) continue;
+    if (ls.warnStart < 0 && rt.clock >= ls.nextStrikeAt) {
+      ls.warnStart = rt.clock;
+      const planeInCellX = plane.x >= cell.x - 150 && plane.x <= cell.x + cell.width + 150;
+      if (planeInCellX && !plane.onGround && Math.random() < 0.55) {
+        // Aim near where the plane is heading, so the pilot has to react
+        const lead = plane.vx * LIGHTNING_WARN_TIME * (0.75 + Math.random() * 0.35);
+        ls.strikeX = plane.x + lead;
+      } else {
+        ls.strikeX = cell.x + 60 + Math.random() * (cell.width - 120);
+      }
+      ls.strikeX = Math.max(cell.x + 30, Math.min(cell.x + cell.width - 30, ls.strikeX));
+    } else if (ls.warnStart >= 0 && rt.clock >= ls.warnStart + LIGHTNING_WARN_TIME) {
+      ls.boltUntil = rt.clock + LIGHTNING_BOLT_TIME;
+      ls.warnStart = -1;
+      ls.nextStrikeAt = rt.clock + 3.2 + Math.random() * 3.3;
+      const underCellTop = plane.y <= cell.y + cell.height;
+      if (
+        !plane.onGround &&
+        underCellTop &&
+        Math.abs(plane.x - ls.strikeX) <= LIGHTNING_STRIKE_RADIUS
+      ) {
+        rt.engineOutTimer = ENGINE_OUT_TIME;
+        rt.lightningHits += 1;
+        rt.shake = 1;
+        lightningHit = true;
+        noticeText = '⚡ صاعقة! توقف المحرك مؤقتاً — حافظ على ارتفاعك';
+      }
+    }
+  }
+
   // 5. Ground vs Air Dynamics
   if (plane.onGround) {
     plane.stallWarning = false;
     plane.lowAltWarning = false;
 
-    const targetGroundSpeed = plane.throttle * 2.85;
+    const targetGroundSpeed = thrust * 2.85;
+    const onCarrier = mission.landingRunway.isCarrier && onLandRunway;
+    const grip = onCarrier
+      ? Math.max(0.75, getRunwayGrip(mission, plane.x))
+      : getRunwayGrip(mission, plane.x);
     if (plane.speed < targetGroundSpeed && !plane.braking) {
       plane.speed = Math.min(targetGroundSpeed, plane.speed + 92 * dt);
     } else {
       const decel = plane.braking
-        ? mission.landingRunway.isCarrier && onLandRunway
+        ? onCarrier
           ? 165
           : 115
         : plane.throttle <= 12
-          ? mission.landingRunway.isCarrier && onLandRunway
+          ? onCarrier
             ? 130
             : 68
           : 28;
-      plane.speed = Math.max(0, plane.speed - decel * dt);
+      plane.speed = Math.max(0, plane.speed - decel * grip * dt);
     }
 
     // Pitch on runway for takeoff rotation
@@ -214,9 +320,7 @@ export function stepFlightPhysics(
       plane.touchdownRate = null;
     } else {
       const newGroundY = getTerrainHeight(mission, plane.x);
-      const stillOnAnyRunway =
-        isOnRunway(plane.x, mission.departureRunway) ||
-        isOnRunway(plane.x, mission.landingRunway);
+      const stillOnAnyRunway = getStripAt(mission, plane.x) !== null;
 
       if (!stillOnAnyRunway) {
         if (plane.speed > 75) {
@@ -230,8 +334,13 @@ export function stepFlightPhysics(
         }
       } else {
         plane.y = newGroundY;
-        // Refuel gently when parked on departure runway
-        if (onDepRunway && plane.speed < 5 && plane.fuel < 100) {
+        // Refuel gently when parked on the departure runway or the Hospital Strip
+        const parkedStrip = getStripAt(mission, plane.x);
+        if (
+          (parkedStrip?.kind === 'departure' || parkedStrip?.kind === 'hospital') &&
+          plane.speed < 5 &&
+          plane.fuel < 100
+        ) {
           plane.fuel = Math.min(100, plane.fuel + 25 * dt);
         }
       }
@@ -245,7 +354,7 @@ export function stepFlightPhysics(
       plane.pitch = Math.max(MIN_PITCH, plane.pitch - pitchRate * dt);
     } else {
       // Gentle aerodynamic trim toward slight level
-      if (Math.abs(plane.pitch) < 0.02) {
+      if (Math.abs(plane.pitch) < 0.02 && rt.turbPitch === 0) {
         plane.pitch = 0;
       } else {
         plane.pitch -= Math.sign(plane.pitch) * 0.14 * dt;
@@ -260,11 +369,12 @@ export function stepFlightPhysics(
       60,
       Math.min(
         400,
-        58 + plane.throttle * 3.2 - gearDrag - brakeDrag + climbGravity
+        58 + thrust * 3.2 - gearDrag - brakeDrag + climbGravity
       )
     );
 
-    const speedResponse = plane.speed < targetAirSpeed ? 0.95 : 1.15;
+    // With the engine out the plane glides, so it loses speed more slowly
+    const speedResponse = engineOut ? 0.45 : plane.speed < targetAirSpeed ? 0.95 : 1.15;
     plane.speed += (targetAirSpeed - plane.speed) * Math.min(1, speedResponse * dt);
 
     // Stall check
@@ -278,7 +388,11 @@ export function stepFlightPhysics(
 
     const worldSpd = plane.speed * WORLD_SPEED_FACTOR;
     plane.vx = Math.cos(plane.pitch) * worldSpd * plane.facing + windX * 0.35;
-    plane.vy = Math.sin(plane.pitch) * worldSpd + stallSink + windY * 0.45;
+    if (rt.turbPitch !== 0) {
+      plane.pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, plane.pitch + rt.turbPitch * dt));
+    }
+    plane.vy =
+      Math.sin(plane.pitch) * worldSpd + stallSink + windY * 0.45 + rt.turbVy * 0.5;
 
     plane.x += plane.vx * dt;
     plane.y += plane.vy * dt;
@@ -309,10 +423,10 @@ export function stepFlightPhysics(
 
     // Ground contact / landing check
     if (plane.y <= curGround + 2) {
-      const touchedDep = isOnRunway(plane.x, mission.departureRunway);
-      const touchedLand = isOnRunway(plane.x, mission.landingRunway);
+      const touchedStrip = getStripAt(mission, plane.x);
+      const touchedLand = touchedStrip?.kind === 'landing';
 
-      if (touchedDep || touchedLand) {
+      if (touchedStrip) {
         const pitchDeg = (plane.pitch * 180) / Math.PI;
         if (!plane.gearDown) {
           crashReason = 'هبطت على المدرج بدون إنزال عجلات الهبوط!';
@@ -393,8 +507,8 @@ export function stepFlightPhysics(
   for (let i = payloads.length - 1; i >= 0; i--) {
     const p = payloads[i];
     if (!p.active) continue;
-    p.vy -= (p.kind === 'crate' ? 68 : 135) * dt;
-    if (p.kind === 'crate') {
+    p.vy -= (p.kind === 'water' ? 135 : 68) * dt;
+    if (p.kind !== 'water') {
       p.vy = Math.max(-55, p.vy); // Parachute terminal velocity
       p.vx *= 1 - 0.8 * dt;
     }
@@ -406,7 +520,8 @@ export function stepFlightPhysics(
       if (completedIds.has(obj.id)) continue;
       if (
         (obj.type === 'drop' && p.kind === 'crate') ||
-        (obj.type === 'fire' && p.kind === 'water')
+        (obj.type === 'fire' && p.kind === 'water') ||
+        (obj.type === 'raft' && p.kind === 'raft')
       ) {
         const dx = Math.abs(p.x - obj.x);
         const dy = Math.abs(p.y - (obj.y + 18));
@@ -414,6 +529,11 @@ export function stepFlightPhysics(
           completedIds.add(obj.id);
           newlyCompletedObjectiveIds.push(obj.id);
           p.active = false;
+          if (obj.type === 'raft') {
+            rt.delivered += obj.survivors ?? 0;
+            rescueUpdated = true;
+            noticeText = `وصل قارب النجاة إلى ${obj.label} — تم إنقاذ ${obj.survivors ?? 0} ناجين`;
+          }
 
           for (let k = 0; k < 14; k++) {
             particles.push({
@@ -425,9 +545,9 @@ export function stepFlightPhysics(
               maxLife: 0.9,
               size: 5 + Math.random() * 6,
               color:
-                obj.type === 'fire'
-                  ? 'rgba(224, 242, 254, 0.85)'
-                  : 'rgba(16, 185, 129, 0.85)',
+                obj.type === 'drop'
+                  ? 'rgba(16, 185, 129, 0.85)'
+                  : 'rgba(224, 242, 254, 0.85)',
               kind: 'steam',
             });
           }
@@ -474,6 +594,68 @@ export function stepFlightPhysics(
     }
   }
 
+  // 9b. Rescue: board Survivors at Rescue Sites, unload at the Hospital Strip
+  const stoppedStrip =
+    !crashReason && plane.onGround && plane.speed < 6 ? getStripAt(mission, plane.x) : null;
+  if (stoppedStrip?.kind === 'rescue' && stoppedStrip.objective) {
+    const site = stoppedStrip.objective;
+    const remaining = getSiteRemaining(site, rt);
+    if (remaining > 0 && !completedIds.has(site.id)) {
+      if (rt.passengers >= capacity) {
+        if (rt.boardTimer === 0) {
+          noticeText = 'الطائرة ممتلئة — أنزل الناجين في مهبط المستشفى أولاً';
+          rt.boardTimer = -1;
+        }
+      } else if (rt.boardTimer >= 0) {
+        rt.boardTimer += dt;
+        if (rt.boardTimer >= BOARD_TIME) {
+          const n = Math.min(remaining, capacity - rt.passengers);
+          rt.boarded[site.id] = (rt.boarded[site.id] ?? 0) + n;
+          rt.passengers += n;
+          rt.boardTimer = 0;
+          rescueUpdated = true;
+          if (remaining - n <= 0) {
+            completedIds.add(site.id);
+            newlyCompletedObjectiveIds.push(site.id);
+            noticeText = `صعد ${n} ناجين من ${site.label} — أقلع الآن!`;
+          } else {
+            rt.boardTimer = -1;
+            noticeText = `صعد ${n} ناجين وبقي ${remaining - n} — الطائرة ممتلئة، توجه لمهبط المستشفى`;
+          }
+        }
+      }
+    }
+  } else {
+    rt.boardTimer = 0;
+  }
+  const unloadHere = stoppedStrip?.kind === 'hospital' || stoppedStrip?.kind === 'landing';
+  if (unloadHere && rt.passengers > 0) {
+    rt.unloadTimer += dt;
+    if (rt.unloadTimer >= UNLOAD_TIME) {
+      const placeName =
+        stoppedStrip?.kind === 'hospital'
+          ? mission.hospitalRunway?.name ?? 'المستشفى'
+          : mission.landingRunway.name;
+      noticeText = `تم إنزال ${rt.passengers} ناجين في ${placeName}`;
+      rt.delivered += rt.passengers;
+      rt.passengers = 0;
+      rt.unloadTimer = 0;
+      rescueUpdated = true;
+    }
+  } else {
+    rt.unloadTimer = 0;
+  }
+
+  // 9c. Rescue Deadline
+  if (
+    !crashReason &&
+    mission.rescueDeadline != null &&
+    elapsedTime > mission.rescueDeadline &&
+    objectives.some((o) => isRescueObjective(o) && !completedIds.has(o.id))
+  ) {
+    crashReason = 'انتهت مهلة الإنقاذ! لم يتم إجلاء جميع الناجين في الوقت المحدد.';
+  }
+
   // 10. Determine Phase & Check Victory
   const allDone = completedIds.size >= objectives.length;
   let phase: FlightPhase = 'MISSION';
@@ -495,7 +677,12 @@ export function stepFlightPhysics(
     plane.speed = 0;
     plane.vx = 0;
     phase = 'LANDED';
-    victoryReport = computeLandingReport(mission, plane, elapsedTime, attemptsUsed);
+    if (rt.passengers > 0) {
+      rt.delivered += rt.passengers;
+      rt.passengers = 0;
+      rescueUpdated = true;
+    }
+    victoryReport = computeLandingReport(mission, plane, elapsedTime, attemptsUsed, rt);
   }
 
   return {
@@ -506,5 +693,7 @@ export function stepFlightPhysics(
     newlyCompletedObjectiveIds,
     justTouchedDown,
     noticeText,
+    lightningHit,
+    rescueUpdated,
   };
 }

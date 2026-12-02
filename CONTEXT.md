@@ -1,0 +1,106 @@
+# صقور الأجواء
+
+An Arabic browser flight game where a pilot takes off, completes objectives across a side-scrolling world, and lands safely.
+
+## Language
+
+### Structure
+
+**Stage (مرحلة)**:
+One playable level, from takeoff on the departure runway to landing on the landing runway.
+_Avoid_: Level. "Mission" is fine in code (`MissionConfig`), but say "Stage" in the UI and in conversation.
+
+**Objective (مهمة)**:
+One task inside a Stage that must be completed before landing counts as a win.
+_Avoid_: Task, goal, checkpoint
+
+**Chapter (فصل)**:
+A themed group of consecutive Stages shown together in the menu.
+_Avoid_: World, episode
+
+**Difficulty (الصعوبة)**:
+How hard a Stage is rated: easy (سهل), medium (متوسط), hard (صعب), or expert (خبير).
+
+### Rescue
+
+**Survivor (ناجٍ)**:
+A person waiting at a Rescue Site to be carried to safety.
+_Avoid_: Passenger, civilian, person
+
+**Rescue Site (موقع إنقاذ)**:
+A small airstrip or beach where Survivors wait. The plane lands there and stays stopped while they board.
+_Avoid_: Pickup zone
+
+**Capacity (السعة)**:
+The most Survivors the plane can carry at one time.
+
+**Hospital Strip (مهبط المستشفى)**:
+A runway partway along the route where Survivors are dropped off so the plane can go back for more.
+
+**Rescue Deadline (مهلة الإنقاذ)**:
+A per-Stage countdown, used only in hard and expert Stages. If Survivors aren't rescued before it ends, the attempt fails.
+
+**Life Raft Drop (إنزال قارب نجاة)**:
+An Objective at sea where the pilot drops a raft to Survivors instead of landing to pick them up.
+
+### Weather
+
+**Storm Cell (خلية عاصفة)**:
+An area of the sky with rain, turbulence, and possibly lightning.
+_Avoid_: Weather zone
+
+**Rain (أمطار)**:
+Weather that lowers visibility and makes runways slippery.
+
+**Turbulence (اضطراب)**:
+Random jolts to the plane's pitch and altitude inside a Storm Cell.
+
+**Lightning Strike (صاعقة)**:
+A strike, warned by a flash beforehand, that stops the engine for a moment and makes the instruments flicker.
+
+**Wind Zone (منطقة رياح)**:
+An area that pushes the plane sideways or up/down, either mild (gust) or strong. It has no rain or lightning.
+_Avoid_: Calling a Wind Zone a "storm". "Storm" always means a Storm Cell.
+
+**Updraft (تيار صاعد)**:
+A Wind Zone that only pushes upward, such as the hot air rising from lava.
+
+**Ash Cloud (سحابة رماد)**:
+An area of volcanic ash that lowers visibility the way Rain does, but without a slippery runway or lightning.
+
+**Icy Runway (مدرج جليدي)**:
+A runway where braking takes longer, even when there is no Rain.
+
+### Scoring
+
+**Rescue Bonus (مكافأة الإنقاذ)**:
+Extra score for each Survivor carried to safety and for any time left on the Rescue Deadline.
+
+### Two-player
+
+**Room (غرفة)**:
+An online session for two players, joined with a 6-character Room Code or an invite link.
+
+**Host (المضيف)**:
+The player who created the Room. The Host picks the Stage (any Stage the Host has unlocked) and the Mode.
+_Avoid_: Server, owner
+
+**Guest (الضيف)**:
+The player who joined someone else's Room.
+
+**Mode (نمط اللعب)**:
+How two players play a Stage together: Team or Race.
+
+**Team (فريق واحد)**:
+A Mode where both players share one list of Objectives and one pool of attempts. The Stage is won when every Objective is done and both planes have landed.
+_Avoid_: Co-op, alliance
+
+**Race (سباق)**:
+A Mode where each player has their own copy of the Objectives. The first to finish them all and land safely wins.
+_Avoid_: Versus, competition, PvP
+
+**Respawn (إعادة الظهور)**:
+In two-player games, a crashed plane comes back at the departure runway after a delay instead of ending the game.
+
+**Nickname (الاسم المستعار)**:
+The name shown above a player's plane to the other player.
