@@ -88,6 +88,7 @@ export function Lobby({ saveData, initialRoomCode, existingSession, lastMatch, o
   const [session, setSession] = useState<MultiplayerSession | null>(existingSession);
   const [roomCode, setRoomCode] = useState<string>(existingSession?.roomCode ?? '');
   const [error, setError] = useState<string | null>(null);
+  const [roomFull, setRoomFull] = useState(false);
   const [peerName, setPeerName] = useState<string>(existingSession?.getPeerName() ?? '');
   const [stageId, setStageId] = useState<number>(
     () => lastMatch?.stageId ?? Math.min(saveData.unlockedMissionId, MISSIONS.length)
@@ -143,6 +144,7 @@ export function Lobby({ saveData, initialRoomCode, existingSession, lastMatch, o
       }
     });
     const offDisconnect = session.onDisconnect(() => {
+      if (session instanceof PeerSession && session.wasRoomFull()) setRoomFull(true);
       setPhase('disconnected');
       setPeerReady(false);
     });
@@ -153,7 +155,10 @@ export function Lobby({ saveData, initialRoomCode, existingSession, lastMatch, o
         setPeerName(session.getPeerName());
       });
     }
-    if (!session.isConnected() && phase === 'connected') setPhase('disconnected');
+    if (!session.isConnected() && phase === 'connected') {
+      if (session instanceof PeerSession && session.wasRoomFull()) setRoomFull(true);
+      setPhase('disconnected');
+    }
     return () => {
       unsubscribe();
       offDisconnect();
@@ -579,9 +584,13 @@ export function Lobby({ saveData, initialRoomCode, existingSession, lastMatch, o
         {phase === 'disconnected' && (
           <section className="mt-6 rounded-2xl border border-red-500/40 bg-[#141F32]/92 p-6 text-center">
             <WifiOff className="mx-auto h-9 w-9 text-red-400" />
-            <h2 className="mt-3 text-lg font-extrabold text-white">انقطع الاتصال بصديقك</h2>
+            <h2 className="mt-3 text-lg font-extrabold text-white">
+              {roomFull ? 'الغرفة ممتلئة' : 'انقطع الاتصال بصديقك'}
+            </h2>
             <p className="mt-1.5 text-sm leading-relaxed text-slate-300">
-              غادر {peerName || 'اللاعب الآخر'} الغرفة أو انقطع اتصاله بالإنترنت. يمكنك إنشاء غرفة جديدة ودعوته مرة أخرى.
+              {roomFull
+                ? 'هذه الغرفة فيها لاعبان بالفعل. اطلب من صديقك رمز غرفة جديدة أو أنشئ غرفتك الخاصة.'
+                : `غادر ${peerName || 'اللاعب الآخر'} الغرفة أو انقطع اتصاله بالإنترنت. يمكنك إنشاء غرفة جديدة ودعوته مرة أخرى.`}
             </p>
             <button
               type="button"

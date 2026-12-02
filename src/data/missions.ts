@@ -114,7 +114,7 @@ const CORE_MISSIONS: MissionConfig[] = [
     objectives: [
       { id: 'm2-d1', type: 'drop', x: 2100, y: 130, radius: 110, label: 'القرية الغربية' },
       { id: 'm2-d2', type: 'drop', x: 3650, y: 160, radius: 110, label: 'المركز الصحي الأوسط' },
-      { id: 'm2-d3', type: 'drop', x: 4720, y: 165, radius: 110, label: 'نقطة الوادي الشرقية' },
+      { id: 'm2-d3', type: 'drop', x: 4720, y: 160, radius: 110, label: 'نقطة الوادي الشرقية' },
     ],
     windZones: [
       { id: 'm2-w1', x: 2700, y: 310, width: 420, height: 220, forceX: -12, forceY: 16, kind: 'gust' },
@@ -175,7 +175,7 @@ const CORE_MISSIONS: MissionConfig[] = [
       { x: 7200, y: 190 },
     ],
     objectives: [
-      { id: 'm3-f1', type: 'fire', x: 1850, y: 178, radius: 115, label: 'حريق الوادي 1' },
+      { id: 'm3-f1', type: 'fire', x: 1850, y: 174, radius: 115, label: 'حريق الوادي 1' },
       { id: 'm3-f2', type: 'fire', x: 3000, y: 200, radius: 115, label: 'حريق الصنوبر 2' },
       { id: 'm3-f3', type: 'fire', x: 4150, y: 230, radius: 115, label: 'حريق السفح 3' },
       { id: 'm3-f4', type: 'fire', x: 5250, y: 220, radius: 115, label: 'حريق التل 4' },
@@ -240,7 +240,7 @@ const CORE_MISSIONS: MissionConfig[] = [
     ],
     objectives: [
       { id: 'm4-b1', type: 'beacon', x: 1600, y: 500, radius: 68, label: 'منارة الكثبان 1' },
-      { id: 'm4-b2', type: 'beacon', x: 2550, y: 330, radius: 68, label: 'منارة الوادي 2' },
+      { id: 'm4-b2', type: 'beacon', x: 2550, y: 375, radius: 68, label: 'منارة الوادي 2' },
       { id: 'm4-b3', type: 'beacon', x: 3750, y: 610, radius: 68, label: 'منارة القمة 3' },
       { id: 'm4-b4', type: 'beacon', x: 4950, y: 390, radius: 68, label: 'منارة العاصفة 4' },
       { id: 'm4-b5', type: 'beacon', x: 6000, y: 520, radius: 68, label: 'منارة القاعدة 5' },

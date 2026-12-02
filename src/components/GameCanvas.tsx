@@ -94,6 +94,9 @@ export function GameCanvas({
   const lastHudSyncRef = useRef<number>(0);
   const lastDropTimeRef = useRef<number>(0);
   const lastMatchHudSyncRef = useRef<number>(0);
+  const lastWeatherSyncRef = useRef<number>(0);
+  // Last-seen lightning timestamps per Storm Cell, to play each warning/thunder once
+  const lightningSeenRef = useRef<Record<string, { warn: number; bolt: number }>>({});
 
   // React UI state synced cleanly
   const [screen, setScreen] = useState<GameScreen>('PLAYING');
@@ -474,6 +477,8 @@ export function GameCanvas({
           if (screenRef.current === 'PLAYING' && !frozen) {
             elapsedRef.current += dt;
             if (mp.active) mp.beforeStep();
+            const passengersBefore = runtimeRef.current.passengers;
+            const deliveredBefore = runtimeRef.current.delivered;
             const attemptsUsed =
               mission.maxAttempts - attemptsLeftRef.current + 1;
 
@@ -514,6 +519,13 @@ export function GameCanvas({
 
             if (result.rescueUpdated) {
               syncRescueHud();
+              const rt = runtimeRef.current;
+              if (rt.passengers > passengersBefore) {
+                flightAudio.playBoarding();
+              } else if (rt.delivered > deliveredBefore) {
+                if (rt.passengers < passengersBefore) flightAudio.playUnload();
+                else flightAudio.playRaftSplash();
+              }
             }
 
             if (result.newlyCompletedObjectiveIds.length > 0) {
@@ -575,6 +587,35 @@ export function GameCanvas({
             }
           }
 
+          // Weather ambience and lightning sounds follow the plane's position
+          if (now - lastWeatherSyncRef.current >= 100) {
+            lastWeatherSyncRef.current = now;
+            const plane = aircraftRef.current;
+            let rainLevel = mission.rain ?? 0;
+            let stormLevel = 0;
+            for (const c of mission.stormCells ?? []) {
+              if (c.kind !== 'storm') continue;
+              const dx = Math.max(0, Math.abs(plane.x - (c.x + c.width / 2)) - c.width / 2);
+              const near = Math.max(0, 1 - dx / 900);
+              rainLevel = Math.max(rainLevel, c.intensity * near);
+              const inside = plane.y >= c.y && plane.y <= c.y + c.height ? 1 : 0.5;
+              stormLevel = Math.max(stormLevel, c.turbulence * near * inside);
+            }
+            flightAudio.setWeather(rainLevel, stormLevel);
+          }
+          for (const ls of runtimeRef.current.lightning) {
+            const seen = (lightningSeenRef.current[ls.cellId] ??= { warn: -1, bolt: -1 });
+            const dist = Math.abs(aircraftRef.current.x - ls.strikeX);
+            if (ls.warnStart >= 0 && ls.warnStart !== seen.warn) {
+              seen.warn = ls.warnStart;
+              if (dist < 900) flightAudio.playLightningWarning();
+            }
+            if (ls.boltUntil > 0 && ls.boltUntil !== seen.bolt) {
+              seen.bolt = ls.boltUntil;
+              if (dist < 3000) flightAudio.playThunder(Math.min(1, dist / 2500));
+            }
+          }
+
           const remotePlane = mp.active ? mp.tick(now) : null;
           if (mp.active && now - lastMatchHudSyncRef.current >= 100) {
             lastMatchHudSyncRef.current = now;
@@ -611,9 +652,22 @@ export function GameCanvas({
     rafId = window.requestAnimationFrame(loop);
     return () => {
       window.cancelAnimationFrame(rafId);
-      flightAudio.stopEngine();
+      flightAudio.stopAll();
     };
   }, [mission, onVictory, showNotice, syncScreen, syncRescueHud]);
+
+  // Two-player countdown beeps and result jingles
+  useEffect(() => {
+    if (match.countdownLeft === null) return;
+    if (match.countdownLeft > 0) flightAudio.playCountdownBeep(false);
+    else flightAudio.playCountdownBeep(true);
+  }, [match.countdownLeft]);
+
+  useEffect(() => {
+    if (!match.result) return;
+    if (match.result === 'won' || match.result === 'team-won') flightAudio.playMatchWin();
+    else flightAudio.playMatchLose();
+  }, [match.result]);
 
   // Dev-only test hook: lets a browser session inspect and move the plane.
   useEffect(() => {

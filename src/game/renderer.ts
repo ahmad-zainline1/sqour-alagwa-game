@@ -208,6 +208,22 @@ export function renderFlightScene(
         ctx.lineTo(sx + Math.sin(timeSec * 3 + s) * 4 * zoom, sy - 30 * zoom);
       }
       ctx.stroke();
+
+      // Heat shimmer: wavy bands rising from the bottom of the column
+      ctx.strokeStyle = 'rgba(255, 237, 213, 0.2)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      const bottom = yTop + hPx;
+      for (let j = 0; j < 5; j++) {
+        const rise = frac(timeSec * 0.7 + j / 5);
+        const by = bottom - 6 * zoom - rise * hPx * 0.28;
+        for (let bx = 0; bx <= wPx; bx += 6) {
+          const wy = by + Math.sin(bx * 0.18 + timeSec * 6 + j * 1.3) * 2.2 * zoom;
+          if (bx === 0) ctx.moveTo(x1 + bx, wy);
+          else ctx.lineTo(x1 + bx, wy);
+        }
+      }
+      ctx.stroke();
     } else {
       const strong = wz.kind === 'strong';
       ctx.fillStyle = strong ? 'rgba(30, 41, 59, 0.32)' : 'rgba(226, 232, 240, 0.14)';
@@ -235,23 +251,6 @@ export function renderFlightScene(
   const cells = mission.stormCells ?? [];
   for (const cell of cells) {
     drawStormCellBody(ctx, mission, cell, runtime, toScreenX, toScreenY, zoom, width, timeSec);
-  }
-
-  // 6. Ocean Water Layer (for ocean mission)
-  if (mission.isOcean && mission.sky.waterColor) {
-    const seaY = toScreenY(28);
-    ctx.fillStyle = mission.sky.waterColor;
-    ctx.fillRect(0, seaY, width, height - seaY + 20);
-    // Animated wave crests
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.35)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let sx = 0; sx <= width; sx += 22) {
-      const wave = Math.sin((sx + camera.x * zoom) * 0.04 + timeSec * 3) * 3;
-      if (sx === 0) ctx.moveTo(sx, seaY + wave);
-      else ctx.lineTo(sx, seaY + wave);
-    }
-    ctx.stroke();
   }
 
   // 7. Terrain Polygon (32m samples merged with exact terrain points for crisp towers)
@@ -292,6 +291,24 @@ export function renderFlightScene(
   });
   ctx.stroke();
 
+  // 7a. Ocean water, drawn over the terrain wherever the ground sits at sea level
+  if (mission.isOcean && mission.sky.waterColor) {
+    drawOceanWater(
+      ctx,
+      mission,
+      startWx,
+      endWx,
+      stepWorld,
+      toScreenX,
+      toScreenY,
+      zoom,
+      width,
+      height,
+      timeSec,
+      camera.x
+    );
+  }
+
   if (mission.scenery === 'city') {
     drawTowerWindows(ctx, points, toScreenX, toScreenY, zoom, width);
   }
@@ -302,6 +319,17 @@ export function renderFlightScene(
   }
 
   // 8. Departure & Landing Runways (or Aircraft Carrier), plus the Hospital Strip
+  const hasWeather = (mission.rain ?? 0) > 0 || (mission.stormCells ?? []).some((c) => c.kind === 'storm');
+  const icy = !!mission.icyRunways;
+  const sheen = (xStart: number, xEnd: number, wy: number) => {
+    const sx1 = toScreenX(xStart);
+    const sx2 = toScreenX(xEnd);
+    if (sx2 < -40 || sx1 > width + 40) return;
+    const wet = hasWeather ? wetnessAt(mission, (xStart + xEnd) / 2) : 0;
+    if (wet <= 0.02 && !icy) return;
+    drawSurfaceSheen(ctx, sx1, sx2, toScreenY(wy), zoom, wet, icy, mission.nightMode, timeSec);
+  };
+
   drawRunway(
     ctx,
     mission.departureRunway,
@@ -313,6 +341,7 @@ export function renderFlightScene(
     timeSec,
     mission.nightMode
   );
+  sheen(mission.departureRunway.xStart, mission.departureRunway.xEnd, mission.departureRunway.y);
   drawRunway(
     ctx,
     mission.landingRunway,
@@ -324,10 +353,12 @@ export function renderFlightScene(
     timeSec,
     mission.nightMode
   );
+  sheen(mission.landingRunway.xStart, mission.landingRunway.xEnd, mission.landingRunway.y);
   if (mission.hospitalRunway) {
     const h = mission.hospitalRunway;
     if (toScreenX(h.xEnd) > -140 && toScreenX(h.xStart) < width + 140) {
       drawRunway(ctx, h, toScreenX, toScreenY, zoom, true, false, timeSec, mission.nightMode);
+      sheen(h.xStart, h.xEnd, h.y);
       drawHospitalSign(ctx, h, toScreenX, toScreenY, zoom);
     }
   }
@@ -352,6 +383,7 @@ export function renderFlightScene(
         timeSec,
         mission.nightMode
       );
+      sheen(obj.x - obj.radius, obj.x + obj.radius, obj.y);
       continue;
     }
 
@@ -370,6 +402,11 @@ export function renderFlightScene(
     } else if (obj.type === 'raft') {
       drawRaftObjective(ctx, sx, sy, obj.radius * zoom, zoom, done, obj.survivors ?? 2, timeSec);
     }
+  }
+
+  // 9b. Rain splashes on the ground, water and runways
+  if (hasWeather) {
+    drawRainSplashes(ctx, mission, camera.x, viewW, toScreenX, toScreenY, zoom, timeSec);
   }
 
   // 10. Dropped Payloads
@@ -414,16 +451,27 @@ export function renderFlightScene(
     }
   }
 
-  // 11. Particles
+  // 11. Particles (ground-level smoke becomes water spray on wet surfaces)
   for (const pt of particles) {
     const sx = toScreenX(pt.x);
     const sy = toScreenY(pt.y);
     const alpha = Math.max(0, pt.life / pt.maxLife);
+    let color = pt.color;
+    let size = pt.size;
+    if (
+      hasWeather &&
+      pt.kind === 'smoke' &&
+      pt.y - getTerrainHeight(mission, pt.x) < 16 &&
+      wetnessAt(mission, pt.x) > 0.15
+    ) {
+      color = 'rgba(191, 219, 254, 0.75)';
+      size = pt.size * 1.35;
+    }
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = pt.color;
+    ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(sx, sy, pt.size * zoom * (1.2 - alpha * 0.4), 0, Math.PI * 2);
+    ctx.arc(sx, sy, size * zoom * (1.2 - alpha * 0.4), 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -1127,14 +1175,25 @@ function drawStormCellBody(
     ctx.fillStyle = mission.nightMode ? 'rgba(15, 23, 42, 0.92)' : 'rgba(51, 65, 85, 0.88)';
     const puffR = 46 * zoom;
     const puffs = Math.max(3, Math.ceil(wPx / (puffR * 1.3)));
-    ctx.beginPath();
+    const cloudPath = new Path2D();
     for (let p = 0; p <= puffs; p++) {
       const px = x1 + (p / puffs) * wPx;
       const r = puffR * (0.8 + 0.45 * hash01(p + cell.x));
-      ctx.moveTo(px + r, yTop + 18 * zoom);
-      ctx.arc(px, yTop + 18 * zoom, r, 0, Math.PI * 2);
+      cloudPath.moveTo(px + r, yTop + 18 * zoom);
+      cloudPath.arc(px, yTop + 18 * zoom, r, 0, Math.PI * 2);
     }
-    ctx.fill();
+    ctx.fill(cloudPath);
+
+    // A bolt lights the cloud mass and the cell body from inside
+    if (ls && runtime.clock < ls.boltUntil) {
+      const rem = Math.min(1, Math.max(0, ls.boltUntil - runtime.clock) / LIGHTNING_BOLT_TIME);
+      ctx.fillStyle = `rgba(254, 249, 195, ${(0.14 * rem).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.roundRect(x1, yTop, wPx, hPx, 24 * zoom);
+      ctx.fill();
+      ctx.fillStyle = `rgba(241, 245, 249, ${(0.55 * rem).toFixed(3)})`;
+      ctx.fill(cloudPath);
+    }
   } else if (cell.kind === 'ash') {
     ctx.fillStyle = `rgba(87, 83, 78, ${(0.22 + 0.3 * intensity).toFixed(3)})`;
     ctx.beginPath();
@@ -1250,6 +1309,16 @@ function drawLightning(
     ctx.lineWidth = 2.4;
     drawPath();
     ctx.stroke();
+
+    // Soft additive glow where the bolt hits the ground
+    const rem = Math.min(1, Math.max(0, ls.boltUntil - clock) / LIGHTNING_BOLT_TIME);
+    const glowR = 170 * zoom;
+    const glow = ctx.createRadialGradient(sx, groundY, 0, sx, groundY, glowR);
+    glow.addColorStop(0, `rgba(254, 240, 138, ${(0.38 * rem).toFixed(3)})`);
+    glow.addColorStop(1, 'rgba(254, 240, 138, 0)');
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = glow;
+    ctx.fillRect(sx - glowR, groundY - glowR, glowR * 2, glowR * 2);
     ctx.restore();
   }
 
@@ -1646,6 +1715,232 @@ function drawRaftObjective(
       ctx.beginPath();
       ctx.arc(hx, sy - 13 * zoom + bob, 2.6 * zoom, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+/* ───────────── Weather & water polish ───────────── */
+
+const SEA_LEVEL = 28;
+const WATER_LIMIT = 30.5;
+
+/** Rain wetness at x: stage-wide Rain or a storm Storm Cell overhead (0-1). */
+function wetnessAt(mission: MissionConfig, x: number): number {
+  let w = mission.rain ?? 0;
+  for (const c of mission.stormCells ?? []) {
+    if (c.kind === 'storm' && x >= c.x && x <= c.x + c.width && c.intensity > w) w = c.intensity;
+  }
+  return w;
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const h = hex.replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function drawOceanWater(
+  ctx: CanvasRenderingContext2D,
+  mission: MissionConfig,
+  startWx: number,
+  endWx: number,
+  step: number,
+  toScreenX: ToScreen,
+  toScreenY: ToScreen,
+  zoom: number,
+  width: number,
+  height: number,
+  timeSec: number,
+  cameraX: number
+): void {
+  const seaY = toScreenY(SEA_LEVEL);
+  if (seaY > height + 10) return;
+  const lr = mission.landingRunway;
+  // The carrier floats on the sea: treat the water under its deck as open sea.
+  const effHeight = (wx: number) =>
+    lr.isCarrier && wx >= lr.xStart - 30 && wx <= lr.xEnd + 40
+      ? SEA_LEVEL
+      : getTerrainHeight(mission, wx);
+
+  // Build the water spans (where the ground is at sea level) as one clip path.
+  const clip = new Path2D();
+  let spanCount = 0;
+  let spanStart: number | null = null;
+  let prevX = startWx;
+  let prevH = effHeight(startWx);
+  const pushSpan = (a: number, b: number) => {
+    const sa = toScreenX(a);
+    const sb = toScreenX(b);
+    if (sb < -10 || sa > width + 10 || sb - sa < 0.5) return;
+    clip.rect(sa, seaY - 10, sb - sa, height - seaY + 40);
+    spanCount++;
+  };
+  if (prevH <= WATER_LIMIT) spanStart = startWx;
+  forEachTerrainX(mission.terrainPoints, startWx + step, endWx, step, (wx) => {
+    const h = effHeight(wx);
+    const wasWater = prevH <= WATER_LIMIT;
+    const isWater = h <= WATER_LIMIT;
+    if (wasWater !== isWater) {
+      const t = h !== prevH ? (WATER_LIMIT - prevH) / (h - prevH) : 0.5;
+      const cross = prevX + Math.max(0, Math.min(1, t)) * (wx - prevX);
+      if (isWater) spanStart = cross;
+      else if (spanStart !== null) {
+        pushSpan(spanStart, cross);
+        spanStart = null;
+      }
+    }
+    prevX = wx;
+    prevH = h;
+  });
+  if (spanStart !== null) pushSpan(spanStart, endWx + step);
+  if (spanCount === 0) return;
+
+  const [r, g, b] = hexToRgb(mission.sky.waterColor ?? '#0E3A5D');
+  const muddy = r > b; // flood water is brown
+  ctx.save();
+  ctx.clip(clip);
+
+  // Water body with a depth gradient
+  const depth = ctx.createLinearGradient(0, seaY, 0, height);
+  depth.addColorStop(0, `rgb(${Math.min(255, r + 18)}, ${Math.min(255, g + 18)}, ${Math.min(255, b + 18)})`);
+  depth.addColorStop(0.35, `rgb(${r}, ${g}, ${b})`);
+  depth.addColorStop(1, `rgb(${Math.round(r * 0.45)}, ${Math.round(g * 0.45)}, ${Math.round(b * 0.5)})`);
+  ctx.fillStyle = depth;
+  ctx.fillRect(0, seaY, width, height - seaY + 20);
+
+  // Sun / moon reflection column and scattered glints
+  const glint = mission.nightMode
+    ? '226, 232, 240'
+    : muddy
+      ? '231, 214, 180'
+      : '255, 247, 214';
+  const glintBase = muddy ? 0.22 : 0.42;
+  const sunX = width * mission.sky.sunXRatio;
+  for (let j = 0; j < 7; j++) {
+    const a = glintBase * (1 - j / 8) * (0.65 + 0.35 * Math.sin(timeSec * 2.4 + j * 1.7));
+    if (a <= 0.02) continue;
+    const gw = (34 - j * 3.5) * zoom * (0.75 + 0.25 * Math.sin(timeSec * 3 + j));
+    ctx.fillStyle = `rgba(${glint}, ${a.toFixed(3)})`;
+    ctx.fillRect(sunX - gw / 2 + Math.sin(timeSec * 1.3 + j) * 4, seaY + (5 + j * 7) * zoom, gw, 1.8 * zoom);
+  }
+  const cell = 130;
+  const firstK = Math.floor(cameraX / cell);
+  const lastK = Math.ceil((cameraX + width / zoom) / cell);
+  for (let k = firstK; k <= lastK; k++) {
+    const tw = Math.sin(timeSec * 2.1 + hash01(k * 3.7) * 6.28);
+    if (tw < 0.2) continue;
+    const gx = toScreenX(k * cell + hash01(k * 1.3) * 90);
+    const gy = seaY + (6 + hash01(k * 5.9) * 40) * zoom;
+    ctx.fillStyle = `rgba(${glint}, ${(glintBase * 0.7 * tw).toFixed(3)})`;
+    ctx.fillRect(gx, gy, (8 + hash01(k * 2.2) * 14) * zoom, 1.4 * zoom);
+  }
+
+  // Animated wave crests (bright surface line + a softer one below)
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = muddy ? 'rgba(214, 196, 160, 0.4)' : 'rgba(186, 230, 253, 0.42)';
+  ctx.beginPath();
+  for (let sx = 0; sx <= width + 22; sx += 22) {
+    const wave = Math.sin((sx + cameraX * zoom) * 0.04 + timeSec * 3) * 3;
+    if (sx === 0) ctx.moveTo(sx, seaY + wave);
+    else ctx.lineTo(sx, seaY + wave);
+  }
+  ctx.stroke();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = muddy ? 'rgba(120, 98, 66, 0.45)' : 'rgba(125, 211, 252, 0.18)';
+  ctx.beginPath();
+  for (let sx = 0; sx <= width + 30; sx += 30) {
+    const wave = Math.sin((sx + cameraX * zoom * 0.8) * 0.03 - timeSec * 2) * 2.5;
+    const wy = seaY + 14 * zoom + wave;
+    if (sx === 0) ctx.moveTo(sx, wy);
+    else ctx.lineTo(sx, wy);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Small animated splash ticks where rain hits the ground, water and runways. */
+function drawRainSplashes(
+  ctx: CanvasRenderingContext2D,
+  mission: MissionConfig,
+  cameraX: number,
+  viewW: number,
+  toScreenX: ToScreen,
+  toScreenY: ToScreen,
+  zoom: number,
+  timeSec: number
+): void {
+  const spacing = 38;
+  const firstK = Math.floor(cameraX / spacing) - 1;
+  const lastK = Math.ceil((cameraX + viewW) / spacing) + 1;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(203, 225, 245, 0.75)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  for (let k = firstK; k <= lastK; k++) {
+    const wx = k * spacing + hash01(k * 1.91) * 26;
+    const wet = wetnessAt(mission, wx);
+    if (wet <= 0.02 || hash01(k * 3.33) > wet * 1.15) continue;
+    const phase = frac(timeSec * 2.3 + hash01(k * 7.07));
+    if (phase > 0.4) continue;
+    const t = phase / 0.4; // 0 → 1 over the splash life
+    const sx = toScreenX(wx);
+    const sy = toScreenY(getTerrainHeight(mission, wx)) - 1;
+    const spread = (2 + 5 * t) * zoom;
+    const lift = (1.5 + 4 * (1 - Math.abs(t - 0.4) * 1.4)) * zoom;
+    ctx.moveTo(sx - 1 * zoom, sy);
+    ctx.lineTo(sx - spread, sy - lift);
+    ctx.moveTo(sx + 1 * zoom, sy);
+    ctx.lineTo(sx + spread, sy - lift);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Wet gloss (with reflected lights at night) or an icy tint on a runway or strip. */
+function drawSurfaceSheen(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  x2: number,
+  y: number,
+  zoom: number,
+  wet: number,
+  icy: boolean,
+  nightMode: boolean,
+  timeSec: number
+): void {
+  const w = x2 - x1;
+  if (w <= 0) return;
+  ctx.save();
+  if (icy) {
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.32)';
+    ctx.fillRect(x1, y - 3 * zoom, w, 8 * zoom);
+    ctx.fillStyle = 'rgba(240, 249, 255, 0.55)';
+    for (let px = x1 + 10 * zoom; px < x2 - 10 * zoom; px += 57 * zoom) {
+      ctx.fillRect(px, y - 2.6 * zoom, 18 * zoom, 0.9 * zoom);
+    }
+  }
+  if (wet > 0.02) {
+    // Glossy band along the asphalt
+    ctx.fillStyle = `rgba(203, 213, 225, ${(0.08 + 0.14 * wet).toFixed(3)})`;
+    ctx.fillRect(x1, y - 3 * zoom, w, 2.2 * zoom);
+    // Slow sheen sweeping along the surface
+    const sweepW = Math.min(w, 140 * zoom);
+    const sweepX = x1 + frac(timeSec * 0.12) * (w + sweepW) - sweepW;
+    const sx1 = Math.max(x1, sweepX);
+    const sx2 = Math.min(x2, sweepX + sweepW);
+    if (sx2 > sx1) {
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.1 * wet).toFixed(3)})`;
+      ctx.fillRect(sx1, y - 3 * zoom, sx2 - sx1, 6 * zoom);
+    }
+    // Reflected runway lights at night
+    if (nightMode) {
+      ctx.fillStyle = `rgba(253, 224, 71, ${(0.28 * wet + 0.06).toFixed(3)})`;
+      for (let lx = x1; lx <= x2; lx += 48 * zoom) {
+        ctx.beginPath();
+        ctx.ellipse(lx, y + 2 * zoom, 2.4 * zoom, 5.5 * zoom, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
   ctx.restore();

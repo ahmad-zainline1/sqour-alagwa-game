@@ -65,6 +65,13 @@ async function loadPeer(): Promise<typeof import('peerjs').Peer> {
 }
 
 export class PeerSession implements MultiplayerSession {
+  private roomFull = false;
+
+  /** True when the Host turned this player away because the Room already had two players. */
+  wasRoomFull(): boolean {
+    return this.roomFull;
+  }
+
   readonly role: Role;
   readonly roomCode: string;
   readonly myName: string;
@@ -218,6 +225,10 @@ export class PeerSession implements MultiplayerSession {
       case 'leave':
         this.fireDisconnect();
         return;
+      case 'roomFull':
+        this.roomFull = true;
+        this.fireDisconnect();
+        return;
     }
     for (const h of [...this.handlers]) h(msg);
   }
@@ -277,7 +288,7 @@ export async function createHostRoom(
             // Only one Guest per Room
             conn.on('open', () => {
               try {
-                conn.send({ type: 'leave' } satisfies NetMessage);
+                conn.send({ type: 'roomFull' } satisfies NetMessage);
               } catch {
                 // ignore
               }

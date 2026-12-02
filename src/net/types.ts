@@ -34,6 +34,7 @@ export type NetMessage =
   | { type: 'eliminated' } // Race: missed the Rescue Deadline
   | { type: 'backToLobby' }
   | { type: 'leave' }
+  | { type: 'roomFull' } // Host → a third player: the Room already has two players
   | { type: 'ping'; t: number }
   | { type: 'pong'; t: number };
 
