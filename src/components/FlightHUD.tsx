@@ -1,11 +1,13 @@
 import {
   BookmarkCheck,
   Check,
+  Menu,
   Pause,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import type { MultiplayerHudInfo } from '../net/types';
 import { getTerrainHeight } from '../data/missions';
 import { RescueHudInfo } from '../game/runtime';
 import {
@@ -27,6 +29,7 @@ interface FlightHUDProps {
   notice: string | null;
   saveToast: boolean;
   rescue: RescueHudInfo;
+  multiplayer?: MultiplayerHudInfo;
   onSaveStage: () => void;
   onToggleMute: () => void;
   onPause: () => void;
@@ -118,10 +121,16 @@ export function FlightHUD({
   notice,
   saveToast,
   rescue,
+  multiplayer,
   onSaveStage,
   onToggleMute,
   onPause,
 }: FlightHUDProps) {
+  const mp = multiplayer;
+  // Race hides the attempts counter; Team shows the shared pool
+  const attemptsDisplay =
+    mp?.mode === 'team' ? mp.sharedAttemptsLeft ?? attemptsLeft : attemptsLeft;
+  const showAttempts = mp?.mode !== 'race';
   const showCapacity = rescue.capacity < 99;
   const hasRescueSites = mission.objectives.some((o) => o.type === 'rescue');
   const deadlineUrgent = rescue.deadlineLeft !== null && rescue.deadlineLeft < 30;
@@ -317,15 +326,19 @@ export function FlightHUD({
                 {completedCount}/{objectives.length}
               </strong>
             </span>
-            <span aria-hidden="true" className="text-slate-600">
-              ·
-            </span>
-            <span>
-              المحاولات{' '}
-              <strong className="cockpit-num text-white">
-                {attemptsLeft}/{mission.maxAttempts}
-              </strong>
-            </span>
+            {showAttempts && (
+              <>
+                <span aria-hidden="true" className="text-slate-600">
+                  ·
+                </span>
+                <span>
+                  {mp ? 'محاولات الفريق' : 'المحاولات'}{' '}
+                  <strong className="cockpit-num text-white">
+                    {attemptsDisplay}/{mission.maxAttempts}
+                  </strong>
+                </span>
+              </>
+            )}
             {rescueItems}
             {deadlineItem}
           </div>
@@ -336,15 +349,17 @@ export function FlightHUD({
 
         {/* Left side in RTL: Actions (Save Stage, Mute, Pause) */}
         <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={onSaveStage}
-            className="flex h-11 items-center gap-1.5 rounded-xl border border-slate-700/80 bg-[#0B1320]/88 px-3 text-xs font-bold text-slate-100 backdrop-blur-md transition-colors hover:border-amber-500/70 hover:text-amber-300 focus-visible:outline-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0"
-            title="حفظ التقدم الحالي للمرحلة"
-          >
-            <BookmarkCheck className="h-4 w-4 text-amber-400" />
-            <span className="hidden sm:inline">حفظ المرحلة</span>
-          </button>
+          {!mp && (
+            <button
+              type="button"
+              onClick={onSaveStage}
+              className="flex h-11 items-center gap-1.5 rounded-xl border border-slate-700/80 bg-[#0B1320]/88 px-3 text-xs font-bold text-slate-100 backdrop-blur-md transition-colors hover:border-amber-500/70 hover:text-amber-300 focus-visible:outline-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0"
+              title="حفظ التقدم الحالي للمرحلة"
+            >
+              <BookmarkCheck className="h-4 w-4 text-amber-400" />
+              <span className="hidden sm:inline">حفظ المرحلة</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -358,11 +373,11 @@ export function FlightHUD({
           <button
             type="button"
             onClick={onPause}
-            aria-label="إيقاف مؤقت"
+            aria-label={mp ? 'قائمة المباراة' : 'إيقاف مؤقت'}
             className="flex h-11 items-center gap-1.5 rounded-xl border border-slate-700/80 bg-[#0B1320]/88 px-3 text-xs font-bold text-slate-100 backdrop-blur-md transition-colors hover:border-slate-500 focus-visible:outline-2 focus-visible:outline-amber-400 whitespace-nowrap shrink-0"
           >
-            <Pause className="h-4 w-4" />
-            <span className="hidden sm:inline">إيقاف</span>
+            {mp ? <Menu className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+            <span className="hidden sm:inline">{mp ? 'القائمة' : 'إيقاف'}</span>
           </button>
         </div>
       </div>
@@ -388,19 +403,50 @@ export function FlightHUD({
           <span>
             الوقود <strong className="cockpit-num">{fuelInt}%</strong>
           </span>
-          <span aria-hidden="true" className="text-slate-600">
-            ·
-          </span>
-          <span>
-            المحاولات <strong className="cockpit-num">{attemptsLeft}</strong>
-          </span>
+          {showAttempts && (
+            <>
+              <span aria-hidden="true" className="text-slate-600">
+                ·
+              </span>
+              <span>
+                {mp ? 'محاولات الفريق' : 'المحاولات'}{' '}
+                <strong className="cockpit-num">{attemptsDisplay}</strong>
+              </span>
+            </>
+          )}
           {rescueItems}
           {deadlineItem}
         </div>
       </div>
 
+      {/* Two-player strip map (below the top HUD rows) */}
+      {mp && (
+        <div className="pointer-events-none fixed inset-x-0 top-[118px] z-20 flex justify-center px-3 sm:top-[146px] lg:top-[100px]">
+          <MatchStripMap mission={mission} mp={mp} />
+        </div>
+      )}
+
       {/* Live Warnings / Notices / Save Confirmation */}
-      <div className="pointer-events-none fixed inset-x-0 top-[112px] z-20 flex flex-col items-center gap-2 px-4 sm:top-[150px] lg:top-[100px]">
+      <div
+        className={`pointer-events-none fixed inset-x-0 z-20 flex flex-col items-center gap-2 px-4 ${
+          mp
+            ? 'top-[176px] sm:top-[204px] lg:top-[158px]'
+            : 'top-[112px] sm:top-[150px] lg:top-[100px]'
+        }`}
+      >
+        {mp && mp.respawnIn != null && (
+          <div className="rounded-lg border border-amber-500/70 bg-amber-950/90 px-4 py-1.5 text-xs font-bold text-amber-100 backdrop-blur-md">
+            تحطمت الطائرة — ستعود بعد{' '}
+            <span className="cockpit-num">{Math.max(0, Math.ceil(mp.respawnIn))}</span> ث
+          </div>
+        )}
+
+        {mp?.waitingForPartner && (
+          <div className="rounded-lg border border-emerald-500/70 bg-emerald-950/90 px-4 py-1.5 text-xs font-bold text-emerald-100 backdrop-blur-md">
+            هبطت بنجاح — بانتظار شريكك…
+          </div>
+        )}
+
         {saveToast && (
           <div className="rounded-lg border border-emerald-500/60 bg-emerald-950/90 px-4 py-1.5 text-xs font-bold text-emerald-200 backdrop-blur-md">
             تم حفظ المرحلة والموقع الحالي بنجاح
@@ -662,6 +708,109 @@ function FlightMinimap({
           strokeWidth="2"
         />
       </svg>
+    </div>
+  );
+}
+
+function MatchStripMap({ mission, mp }: { mission: MissionConfig; mp: MultiplayerHudInfo }) {
+  const w = Math.max(1, mp.worldWidth);
+  const pct = (x: number) => `${Math.max(0, Math.min(100, (x / w) * 100)).toFixed(2)}%`;
+  const total = mp.totalObjectives;
+  return (
+    <div className="w-[min(92vw,520px)] rounded-xl border border-slate-700/80 bg-[#0B1320]/85 px-3 pb-1.5 pt-1 backdrop-blur-md">
+      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+        {mp.mode === 'race' ? (
+          <span className="truncate">
+            <span className="font-bold text-sky-300">أنت</span>{' '}
+            <strong className="cockpit-num text-white">
+              {mp.myCompleted}/{total}
+            </strong>
+            <span aria-hidden="true" className="mx-1.5 text-slate-600">
+              ·
+            </span>
+            <span className={`font-bold ${mp.peerConnected ? 'text-teal-300' : 'text-slate-500'}`}>
+              {mp.peerName}
+            </span>{' '}
+            <strong className="cockpit-num text-white">
+              {mp.peerCompleted}/{total}
+            </strong>
+          </span>
+        ) : (
+          <span className="truncate">
+            <span className="font-bold text-emerald-300">الفريق</span>{' '}
+            <strong className="cockpit-num text-white">
+              {mp.myCompleted}/{total}
+            </strong>
+            {mp.sharedAttemptsLeft != null && (
+              <>
+                <span aria-hidden="true" className="mx-1.5 text-slate-600">
+                  ·
+                </span>
+                المحاولات{' '}
+                <strong className="cockpit-num text-white">{mp.sharedAttemptsLeft}</strong>
+              </>
+            )}
+          </span>
+        )}
+        <span className="shrink-0">
+          {!mp.peerConnected && <span className="ml-2 font-bold text-red-300">انقطع الاتصال</span>}
+          <strong className="cockpit-num text-amber-300">{formatClock(mp.matchTime)}</strong>
+        </span>
+      </div>
+      {/* World track: always left→right like the world itself */}
+      <div dir="ltr" className="relative mt-1 h-4">
+        <div className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 rounded bg-slate-600/80" />
+        <div
+          className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded bg-amber-500"
+          style={{
+            left: pct(mission.departureRunway.xStart),
+            width: `calc(${pct(mission.departureRunway.xEnd)} - ${pct(mission.departureRunway.xStart)})`,
+          }}
+        />
+        <div
+          className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded bg-emerald-500"
+          style={{
+            left: pct(mission.landingRunway.xStart),
+            width: `calc(${pct(mission.landingRunway.xEnd)} - ${pct(mission.landingRunway.xStart)})`,
+          }}
+        />
+        {mp.peerX != null && (
+          <div
+            className="absolute top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
+            style={{ left: pct(mp.peerX) }}
+          >
+            <span
+              className={`h-3 w-3 rounded-full border-2 border-[#0B1320] ${
+                mp.peerConnected ? 'bg-teal-400' : 'bg-slate-500'
+              }`}
+            />
+          </div>
+        )}
+        <div
+          className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2"
+          style={{ left: pct(mp.myX) }}
+        >
+          <span className="block h-3 w-3 rounded-full border-2 border-sky-400 bg-white" />
+        </div>
+      </div>
+      <div dir="ltr" className="relative h-3 text-[9px] font-bold leading-none">
+        <span
+          className="absolute -translate-x-1/2 whitespace-nowrap text-sky-300"
+          style={{ left: pct(mp.myX) }}
+        >
+          أنت
+        </span>
+        {mp.peerX != null && Math.abs(mp.peerX - mp.myX) / w > 0.06 && (
+          <span
+            className={`absolute -translate-x-1/2 whitespace-nowrap ${
+              mp.peerConnected ? 'text-teal-300' : 'text-slate-500'
+            }`}
+            style={{ left: pct(mp.peerX) }}
+          >
+            {mp.peerName}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

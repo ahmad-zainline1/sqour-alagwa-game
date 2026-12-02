@@ -19,6 +19,7 @@ import {
   LIGHTNING_WARN_TIME,
 } from './runtime';
 import { getTerrainHeight } from './terrain';
+import type { RemotePlaneView } from '../net/types';
 
 interface CameraState {
   x: number;
@@ -28,6 +29,39 @@ interface CameraState {
 type ToScreen = (v: number) => number;
 
 const SHIRT_COLORS = ['#F87171', '#60A5FA', '#FBBF24', '#34D399', '#A78BFA', '#F472B6'];
+
+interface AircraftLivery {
+  body: string;
+  stripe: string;
+  tail: string;
+  spinner: string;
+  wing: string;
+}
+
+const OWN_LIVERY: AircraftLivery = {
+  body: '#F8FAFC',
+  stripe: '#1D4ED8',
+  tail: '#F59E0B',
+  spinner: '#F59E0B',
+  wing: '#CBD5E1',
+};
+
+/** The partner's plane in two-player games: teal stripe, red tail, tinted body. */
+const PARTNER_LIVERY: AircraftLivery = {
+  body: '#D9F4F1',
+  stripe: '#14B8A6',
+  tail: '#DC2626',
+  spinner: '#DC2626',
+  wing: '#A7D8D2',
+};
+
+/** The subset of plane state the sprite needs (own AircraftState or a RemotePlaneView). */
+interface PlaneSprite {
+  facing: 1 | -1;
+  pitch: number;
+  gearDown: boolean;
+  propAngle: number;
+}
 
 /** Deterministic pseudo-random in [0, 1) for stable scenery details. */
 function hash01(n: number): number {
@@ -52,7 +86,8 @@ export function renderFlightScene(
   phase: FlightPhase,
   timeSec: number,
   camera: CameraState,
-  runtime: MissionRuntime
+  runtime: MissionRuntime,
+  remote: RemotePlaneView | null = null
 ): void {
   // Smooth camera tracking with slight look-ahead in facing direction
   const zoom = width < 768 ? 0.72 : width < 1100 ? 0.85 : 0.96;
@@ -403,10 +438,25 @@ export function renderFlightScene(
     if (a > flashAlpha) flashAlpha = a;
   }
 
-  // 12. Aircraft Sprite
+  // 12. Aircraft Sprites: the partner's plane first, then mine on top
+  const remoteVisible = !!remote && !remote.respawning && remote.alpha > 0.02;
+  let remoteSx = 0;
+  let remoteSy = 0;
+  if (remote && remoteVisible) {
+    remoteSx = toScreenX(remote.x);
+    remoteSy = toScreenY(remote.y + 11);
+    if (remoteSx > -120 && remoteSx < width + 120 && remoteSy > -120 && remoteSy < height + 120) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, remote.alpha);
+      drawAircraft(ctx, remoteSx, remoteSy, remote, zoom, mission.nightMode, PARTNER_LIVERY);
+      drawRemoteNameTag(ctx, remoteSx, remoteSy - 50 * zoom, remote);
+      ctx.restore();
+    }
+  }
+
   const planeSx = toScreenX(aircraft.x);
   const planeSy = toScreenY(aircraft.y + 11);
-  drawAircraft(ctx, planeSx, planeSy, aircraft, zoom, mission.nightMode);
+  drawAircraft(ctx, planeSx, planeSy, aircraft, zoom, mission.nightMode, OWN_LIVERY);
 
   if (runtime.passengers > 0) {
     ctx.save();
@@ -503,6 +553,96 @@ export function renderFlightScene(
     ctx.fillText(text, 0, 29);
     ctx.restore();
   }
+
+  // 14. Partner off-screen indicator (pinned near the top so it never overlaps the guide arrow)
+  if (remote && remoteVisible) {
+    const edge = 56;
+    const offScreen =
+      remoteSx < edge || remoteSx > width - edge || remoteSy < 70 || remoteSy > height - 40;
+    if (offScreen) {
+      drawPartnerIndicator(ctx, width, height, remoteSx, remoteSy, remote, aircraft);
+    }
+  }
+}
+
+function drawRemoteNameTag(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  remote: RemotePlaneView
+): void {
+  ctx.save();
+  ctx.font = '700 11px Cairo, sans-serif';
+  ctx.textAlign = 'center';
+  const text = remote.passengers > 0 ? `${remote.name} · ركاب ${remote.passengers}` : remote.name;
+  const tw = ctx.measureText(text).width + 16;
+  ctx.fillStyle = 'rgba(11, 19, 32, 0.82)';
+  ctx.strokeStyle = 'rgba(45, 212, 191, 0.85)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(sx - tw / 2, sy - 16, tw, 19, 9.5);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#99F6E4';
+  ctx.fillText(text, sx, sy - 2.5);
+  ctx.restore();
+}
+
+function drawPartnerIndicator(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  rx: number,
+  ry: number,
+  remote: RemotePlaneView,
+  aircraft: AircraftState
+): void {
+  const margin = 70;
+  const cx = width / 2;
+  const cy = height / 2;
+  // Horizontal side decides which edge; vertically pinned to the top band (150-200px)
+  const onRight = rx >= cx;
+  const px = Math.max(margin, Math.min(width - margin, rx));
+  const verticalBias = ry < cy ? 150 : ry > height ? 200 : 175;
+  const py = Math.min(Math.max(150, verticalBias), Math.max(150, height - 200));
+  const angle = Math.atan2(ry - py, rx - px);
+  const dist = Math.round(Math.hypot(remote.x - aircraft.x, remote.y - aircraft.y));
+
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, remote.alpha);
+  ctx.translate(px, py);
+
+  ctx.save();
+  ctx.rotate(angle);
+  ctx.fillStyle = '#2DD4BF';
+  ctx.strokeStyle = 'rgba(11, 19, 32, 0.9)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(15, 0);
+  ctx.lineTo(-8, -10);
+  ctx.lineTo(-3, 0);
+  ctx.lineTo(-8, 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.font = '700 12px Cairo, sans-serif';
+  ctx.textAlign = 'center';
+  const text = `${remote.name} · ${dist} م`;
+  const tw = ctx.measureText(text).width + 16;
+  const labelX = onRight ? -tw / 2 - 6 : tw / 2 + 6;
+  const labelXClamped = Math.max(-px + tw / 2 + 4, Math.min(width - px - tw / 2 - 4, labelX));
+  ctx.fillStyle = 'rgba(11, 19, 32, 0.85)';
+  ctx.strokeStyle = 'rgba(45, 212, 191, 0.7)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(labelXClamped - tw / 2, 14, tw, 22, 7);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#CCFBF1';
+  ctx.fillText(text, labelXClamped, 29);
+  ctx.restore();
 }
 
 /** Calls cb for every 32m sample plus every terrain point x inside [startWx, endWx], in order. */
@@ -812,9 +952,10 @@ function drawAircraft(
   ctx: CanvasRenderingContext2D,
   sx: number,
   sy: number,
-  plane: AircraftState,
+  plane: PlaneSprite,
   zoom: number,
-  nightMode: boolean
+  nightMode: boolean,
+  livery: AircraftLivery
 ): void {
   ctx.save();
   ctx.translate(sx, sy);
@@ -858,7 +999,7 @@ function drawAircraft(
   }
 
   // Tailfin
-  ctx.fillStyle = '#F59E0B';
+  ctx.fillStyle = livery.tail;
   ctx.beginPath();
   ctx.moveTo(-26, -1);
   ctx.lineTo(-34, -17);
@@ -868,7 +1009,7 @@ function drawAircraft(
   ctx.fill();
 
   // Main Fuselage
-  ctx.fillStyle = '#F8FAFC';
+  ctx.fillStyle = livery.body;
   ctx.beginPath();
   ctx.moveTo(-28, -2);
   ctx.quadraticCurveTo(0, -11, 26, -2);
@@ -878,7 +1019,7 @@ function drawAircraft(
   ctx.fill();
 
   // Aviation Navy Stripe
-  ctx.fillStyle = '#1D4ED8';
+  ctx.fillStyle = livery.stripe;
   ctx.fillRect(-24, 0, 48, 3.5);
 
   // Cockpit Windshield
@@ -891,7 +1032,7 @@ function drawAircraft(
   ctx.fill();
 
   // Wing
-  ctx.fillStyle = '#CBD5E1';
+  ctx.fillStyle = livery.wing;
   ctx.beginPath();
   ctx.moveTo(-8, 1);
   ctx.lineTo(10, 1);
@@ -901,7 +1042,7 @@ function drawAircraft(
   ctx.fill();
 
   // Nose Spinner
-  ctx.fillStyle = '#F59E0B';
+  ctx.fillStyle = livery.spinner;
   ctx.beginPath();
   ctx.ellipse(29, 2, 4, 3.5, 0, 0, Math.PI * 2);
   ctx.fill();

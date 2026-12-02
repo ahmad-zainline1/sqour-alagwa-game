@@ -13,6 +13,8 @@ import {
   toSavedRuntime,
 } from '../game/runtime';
 import { getStripAt } from '../game/terrain';
+import { useMultiplayerMatch } from '../game/useMultiplayerMatch';
+import { MatchConfig } from '../net/types';
 import {
   AircraftState,
   ControlInput,
@@ -29,6 +31,12 @@ import { flightAudio } from '../utils/audio';
 import { FlightControls } from './FlightControls';
 import { FlightHUD } from './FlightHUD';
 import { FlightModals } from './FlightModals';
+import {
+  CountdownOverlay,
+  MatchMenu,
+  MatchResultModal,
+  PeerToast,
+} from './MultiplayerOverlays';
 
 interface GameCanvasProps {
   mission: MissionConfig;
@@ -39,6 +47,9 @@ interface GameCanvasProps {
   onVictory: (report: LandingReport) => void;
   onNextMission: () => void;
   onBackToMenu: () => void;
+  /** Present for an online two-player match; single-player progress is never touched then. */
+  multiplayer?: MatchConfig;
+  onBackToLobby?: () => void;
 }
 
 export function GameCanvas({
@@ -50,6 +61,8 @@ export function GameCanvas({
   onVictory,
   onNextMission,
   onBackToMenu,
+  multiplayer,
+  onBackToLobby,
 }: GameCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -80,6 +93,7 @@ export function GameCanvas({
   const timeSecRef = useRef<number>(0);
   const lastHudSyncRef = useRef<number>(0);
   const lastDropTimeRef = useRef<number>(0);
+  const lastMatchHudSyncRef = useRef<number>(0);
 
   // React UI state synced cleanly
   const [screen, setScreen] = useState<GameScreen>('PLAYING');
@@ -133,6 +147,24 @@ export function GameCanvas({
       setNotice((prev) => (prev === msg ? null : prev));
     }, 3200);
   }, []);
+
+  const match = useMultiplayerMatch({
+    config: multiplayer,
+    mission,
+    aircraftRef,
+    completedIdsRef,
+    runtimeRef,
+    elapsedRef,
+    showNotice,
+    onSharedProgress: () => {
+      setCompletedSnapshot(Array.from(completedIdsRef.current));
+      syncRescueHud();
+    },
+    onBackToLobby,
+  });
+  const matchRef = useRef(match);
+  matchRef.current = match;
+  const isMultiplayer = !!multiplayer;
 
   const resetControlInputs = useCallback(() => {
     controlRef.current = {
@@ -320,6 +352,11 @@ export function GameCanvas({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape' || e.code === 'KeyP') {
+        if (matchRef.current.active) {
+          // No pause in two-player games: open the match menu instead
+          matchRef.current.setMenuOpen(!matchRef.current.menuOpen);
+          return;
+        }
         if (screenRef.current === 'PLAYING') {
           syncScreen('PAUSED');
         } else if (screenRef.current === 'PAUSED') {
@@ -429,8 +466,14 @@ export function GameCanvas({
           ctx.save();
           ctx.scale(dpr, dpr);
 
-          if (screenRef.current === 'PLAYING') {
+          const mp = matchRef.current;
+          const frozen = mp.active && mp.isFrozen(now);
+          if (frozen) {
+            flightAudio.stopEngine();
+          }
+          if (screenRef.current === 'PLAYING' && !frozen) {
             elapsedRef.current += dt;
+            if (mp.active) mp.beforeStep();
             const attemptsUsed =
               mission.maxAttempts - attemptsLeftRef.current + 1;
 
@@ -487,7 +530,14 @@ export function GameCanvas({
               showNotice(result.noticeText);
             }
 
-            if (result.crashReason) {
+            const consumedByMatch = mp.active && mp.afterStep(result);
+            if (consumedByMatch) {
+              if (result.crashReason) flightAudio.playCrash();
+              else if (result.victoryReport) flightAudio.playVictory();
+              setHudAircraft({ ...aircraftRef.current });
+              setCompletedSnapshot(Array.from(completedIdsRef.current));
+              syncRescueHud();
+            } else if (result.crashReason) {
               flightAudio.playCrash();
               const remaining = Math.max(0, attemptsLeftRef.current - 1);
               attemptsLeftRef.current = remaining;
@@ -525,6 +575,13 @@ export function GameCanvas({
             }
           }
 
+          const remotePlane = mp.active ? mp.tick(now) : null;
+          if (mp.active && now - lastMatchHudSyncRef.current >= 100) {
+            lastMatchHudSyncRef.current = now;
+            mp.refreshHud();
+            if (frozen) setHudAircraft({ ...aircraftRef.current });
+          }
+
           renderFlightScene(
             ctx,
             rect.width,
@@ -540,7 +597,8 @@ export function GameCanvas({
               : 'MISSION',
             timeSecRef.current,
             cameraRef.current,
-            runtimeRef.current
+            runtimeRef.current,
+            remotePlane
           );
 
           ctx.restore();
@@ -586,15 +644,18 @@ export function GameCanvas({
         completedIds={completedIdSet}
         attemptsLeft={attemptsLeft}
         rescue={rescueInfo}
+        multiplayer={match.hudInfo ?? undefined}
         muted={muted}
         notice={notice}
         saveToast={saveToast}
         onSaveStage={handleSaveStage}
         onToggleMute={handleToggleMute}
-        onPause={() => syncScreen('PAUSED')}
+        onPause={() =>
+          isMultiplayer ? match.setMenuOpen(!match.menuOpen) : syncScreen('PAUSED')
+        }
       />
 
-      {screen === 'PLAYING' && (
+      {screen === 'PLAYING' && !match.result && (
         <FlightControls
           mission={mission}
           aircraft={hudAircraft}
@@ -608,6 +669,41 @@ export function GameCanvas({
         />
       )}
 
+      {isMultiplayer && multiplayer && (
+        <>
+          {match.countdownLeft !== null && (
+            <CountdownOverlay secondsLeft={match.countdownLeft} />
+          )}
+          <PeerToast message={match.peerToast} />
+          <MatchMenu
+            open={match.menuOpen && !match.result}
+            mode={multiplayer.mode}
+            roomCode={multiplayer.session.roomCode}
+            peerName={multiplayer.session.getPeerName()}
+            muted={muted}
+            onClose={() => match.setMenuOpen(false)}
+            onToggleMute={handleToggleMute}
+            onBackToLobby={match.backToLobby}
+            onLeave={onBackToMenu}
+          />
+          {match.result && (
+            <MatchResultModal
+              result={match.result}
+              mode={multiplayer.mode}
+              myName={multiplayer.session.myName}
+              peerName={multiplayer.session.getPeerName()}
+              myTime={match.myTime}
+              peerTime={match.peerTime}
+              reason={match.resultReason}
+              peerConnected={match.peerConnected}
+              onBackToLobby={match.backToLobby}
+              onLeave={onBackToMenu}
+            />
+          )}
+        </>
+      )}
+
+      {!isMultiplayer && (
       <FlightModals
         screen={screen}
         mission={mission}
@@ -624,6 +720,7 @@ export function GameCanvas({
         onNextMission={onNextMission}
         onBackToMenu={onBackToMenu}
       />
+      )}
     </div>
   );
 }

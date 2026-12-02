@@ -65,7 +65,7 @@ export function FlightControls({
           : 'إنزال الحمولة';
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between p-3 sm:p-5">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between gap-2 p-2 sm:p-5">
       {/* Right side in RTL: Direction Controls (Pitch Up, Pitch Down, Reverse Heading) */}
       <div className="pointer-events-auto flex flex-col items-center gap-2 rounded-2xl border border-slate-700/80 bg-[#0B1320]/84 p-2.5 backdrop-blur-md sm:p-3">
         <div className="text-[11px] font-bold text-slate-300">التحكم بالاتجاه</div>
@@ -123,23 +123,27 @@ export function FlightControls({
               ) : (
                 <Package className="h-4 w-4" />
               )}
-              <span>{dropLabel}</span>
+              <span className="hidden sm:inline">{dropLabel}</span>
+              <span className="sm:hidden">{nearDropTarget ? 'الآن!' : 'إسقاط'}</span>
             </button>
           )}
 
-          <div className="flex gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row">
             <button
               type="button"
               onClick={onToggleGear}
               disabled={aircraft.onGround}
-              className={`touch-control flex h-12 min-w-[84px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors active:scale-95 disabled:opacity-60 whitespace-nowrap ${
+              className={`touch-control flex h-12 min-w-[76px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors active:scale-95 disabled:opacity-60 whitespace-nowrap ${
                 aircraft.gearDown
                   ? 'border-emerald-500/70 bg-emerald-950/85 text-emerald-200'
                   : 'border-slate-700 bg-[#0B1320]/88 text-slate-300 hover:border-slate-500'
               }`}
             >
               <CircleDot className="h-4 w-4" />
-              <span>{aircraft.gearDown ? 'العجلات: منزلة' : 'العجلات: مرفوعة'}</span>
+              <span className="hidden sm:inline">
+                {aircraft.gearDown ? 'العجلات: منزلة' : 'العجلات: مرفوعة'}
+              </span>
+              <span className="sm:hidden">{aircraft.gearDown ? 'منزلة' : 'مرفوعة'}</span>
             </button>
 
             <button

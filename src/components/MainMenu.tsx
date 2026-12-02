@@ -46,6 +46,7 @@ interface MainMenuProps {
   onClearCheckpoint: () => void;
   onImportSave: (data: PlayerSaveData) => void;
   onResetAll: () => void;
+  onOpenMultiplayer: () => void;
 }
 
 export function MainMenu({
@@ -55,6 +56,7 @@ export function MainMenu({
   onClearCheckpoint,
   onImportSave,
   onResetAll,
+  onOpenMultiplayer,
 }: MainMenuProps) {
   const [filter, setFilter] = useState<'all' | Difficulty>('all');
   const [saveModalOpen, setSaveModalOpen] = useState(false);
@@ -166,6 +168,16 @@ export function MainMenu({
             </button>
           </nav>
 
+          <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenMultiplayer}
+            aria-label="العب مع صديق"
+            className="flex items-center gap-2 rounded-xl border border-amber-500/60 bg-amber-500/10 px-3 py-2.5 text-xs font-extrabold text-amber-200 transition-colors hover:bg-amber-500/20 sm:px-4 sm:text-sm whitespace-nowrap shrink-0"
+          >
+            <Users className="h-4 w-4" />
+            <span className="hidden sm:inline">العب مع صديق</span>
+          </button>
           <button
             type="button"
             onClick={() =>
@@ -180,6 +192,7 @@ export function MainMenu({
               {saveData.checkpoint ? 'متابعة المرحلة المحفوظة' : 'ابدأ الرحلة'}
             </span>
           </button>
+          </div>
         </header>
 
         {/* Hero Section */}
@@ -211,7 +224,15 @@ export function MainMenu({
             </div>
           </div>
 
-          <div className="flex items-center justify-start gap-2.5 lg:col-span-4 lg:justify-end">
+          <div className="flex flex-wrap items-center justify-start gap-2.5 lg:col-span-4 lg:justify-end">
+            <button
+              type="button"
+              onClick={onOpenMultiplayer}
+              className="flex h-11 items-center gap-2 rounded-xl bg-amber-500 px-4 text-xs font-extrabold text-slate-950 transition-colors hover:bg-amber-400 whitespace-nowrap"
+            >
+              <Users className="h-4 w-4" />
+              <span>العب مع صديق — فريق أو سباق</span>
+            </button>
             <button
               type="button"
               onClick={() => {

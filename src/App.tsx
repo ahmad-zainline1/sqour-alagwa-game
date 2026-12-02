@@ -1,6 +1,9 @@
 import { useCallback, useState } from 'react';
 import { GameCanvas } from './components/GameCanvas';
+import { Lobby } from './components/Lobby';
 import { MainMenu } from './components/MainMenu';
+import { normalizeRoomCode } from './net/session';
+import { MatchConfig, MultiplayerSession } from './net/types';
 import { getMissionById, MISSIONS } from './data/missions';
 import {
   LandingReport,
@@ -15,8 +18,30 @@ import {
   saveCheckpointData,
 } from './utils/storage';
 
+type AppView = 'menu' | 'lobby' | 'match';
+
+/** Reads an invite link's ?room=CODE once, then strips it from the address bar. */
+function takeRoomCodeFromUrl(): string | null {
+  try {
+    const url = new URL(window.location.href);
+    const raw = url.searchParams.get('room');
+    if (!raw) return null;
+    url.searchParams.delete('room');
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    const code = normalizeRoomCode(raw);
+    return code.length > 0 ? code : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [saveData, setSaveData] = useState<PlayerSaveData>(() => loadSaveData());
+  const [pendingRoomCode, setPendingRoomCode] = useState<string | null>(() => takeRoomCodeFromUrl());
+  const [view, setView] = useState<AppView>(() => (pendingRoomCode ? 'lobby' : 'menu'));
+  const [session, setSession] = useState<MultiplayerSession | null>(null);
+  const [matchConfig, setMatchConfig] = useState<MatchConfig | null>(null);
+  const [matchKey, setMatchKey] = useState<number>(0);
   const [activeMissionId, setActiveMissionId] = useState<number | null>(null);
   const [launchCheckpoint, setLaunchCheckpoint] =
     useState<SavedCheckpoint | null>(null);
@@ -73,6 +98,72 @@ export default function App() {
     setSaveData(resetAllProgress());
   }, []);
 
+  const handleOpenMultiplayer = useCallback(() => {
+    setSession(null);
+    setView('lobby');
+  }, []);
+
+  const handleMatchStart = useCallback((config: MatchConfig) => {
+    setPendingRoomCode(null);
+    setSession(config.session);
+    setMatchConfig(config);
+    setMatchKey((k) => k + 1);
+    setView('match');
+  }, []);
+
+  const handleLobbyExit = useCallback(() => {
+    setPendingRoomCode(null);
+    setSession(null);
+    setMatchConfig(null);
+    setView('menu');
+  }, []);
+
+  const handleMatchBackToLobby = useCallback(() => {
+    // Keep matchConfig so the lobby reopens with the same stage and Mode
+    setView('lobby');
+  }, []);
+
+  const handleMatchBackToMenu = useCallback(() => {
+    session?.close();
+    setSession(null);
+    setMatchConfig(null);
+    setView('menu');
+  }, [session]);
+
+  const noop = useCallback(() => {}, []);
+
+  if (view === 'match' && matchConfig) {
+    return (
+      <GameCanvas
+        key={`mp-${matchConfig.stageId}-${matchKey}`}
+        mission={getMissionById(matchConfig.stageId)}
+        initialCheckpoint={null}
+        checkpointForThisMission={null}
+        hasNextMission={false}
+        onSaveCheckpoint={noop}
+        onVictory={noop}
+        onNextMission={noop}
+        onBackToMenu={handleMatchBackToMenu}
+        multiplayer={matchConfig}
+        onBackToLobby={handleMatchBackToLobby}
+      />
+    );
+  }
+
+  if (view === 'lobby') {
+    return (
+      <Lobby
+        key={session ? `lobby-${session.roomCode}-${matchKey}` : 'lobby-new'}
+        saveData={saveData}
+        initialRoomCode={session ? null : pendingRoomCode}
+        existingSession={session}
+        lastMatch={session && matchConfig ? { stageId: matchConfig.stageId, mode: matchConfig.mode } : null}
+        onStart={handleMatchStart}
+        onExit={handleLobbyExit}
+      />
+    );
+  }
+
   if (activeMissionId !== null) {
     const mission = getMissionById(activeMissionId);
     const matchingCheckpoint =
@@ -101,6 +192,7 @@ export default function App() {
       onClearCheckpoint={handleClearCheckpoint}
       onImportSave={handleImportSave}
       onResetAll={handleResetAll}
+      onOpenMultiplayer={handleOpenMultiplayer}
     />
   );
 }
