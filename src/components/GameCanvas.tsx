@@ -5,6 +5,16 @@ import {
 } from '../game/physics';
 import { renderFlightScene } from '../game/renderer';
 import {
+  createEffects,
+  resetEffects,
+  spawnCrash,
+  spawnLiftoff,
+  spawnTouchdown,
+  touchdownHardness,
+  trackPlane,
+  updateEffects,
+} from '../game/effects';
+import {
   createRuntime,
   DropKind,
   getDropKind,
@@ -37,6 +47,11 @@ import {
   MatchResultModal,
   PeerToast,
 } from './MultiplayerOverlays';
+
+/** Single-player: the crash modal appears this long after the crash. */
+const CRASH_SCREEN_DELAY_MS = 1500;
+/** Single-player: effects run at 0.3x speed for this long after a physical crash. */
+const CRASH_SLOWMO_MS = 800;
 
 interface GameCanvasProps {
   mission: MissionConfig;
@@ -95,6 +110,11 @@ export function GameCanvas({
   const lastDropTimeRef = useRef<number>(0);
   const lastMatchHudSyncRef = useRef<number>(0);
   const lastWeatherSyncRef = useRef<number>(0);
+  // Takeoff/landing/crash effects. Single-player crashes hold the modal back briefly
+  // (CRASH_SCREEN_DELAY) so the crash can be seen, with a short slow-motion beat.
+  const fxRef = useRef(createEffects());
+  const crashPendingRef = useRef<{ until: number; next: GameScreen } | null>(null);
+  const slowmoUntilRef = useRef<number>(0);
   // Last-seen lightning timestamps per Storm Cell, to play each warning/thunder once
   const lightningSeenRef = useRef<Record<string, { warn: number; bolt: number }>>({});
 
@@ -117,6 +137,7 @@ export function GameCanvas({
     () => Array.from(completedIdsRef.current)
   );
   const [crashReason, setCrashReason] = useState<string | null>(null);
+  const [crashing, setCrashing] = useState<boolean>(false);
   const [victoryReport, setVictoryReport] = useState<LandingReport | null>(null);
   const [muted, setMuted] = useState<boolean>(() => flightAudio.isMuted());
   const [notice, setNotice] = useState<string | null>(null);
@@ -179,6 +200,13 @@ export function GameCanvas({
     };
   }, []);
 
+  const clearEffects = useCallback(() => {
+    resetEffects(fxRef.current);
+    crashPendingRef.current = null;
+    slowmoUntilRef.current = 0;
+    setCrashing(false);
+  }, []);
+
   const syncScreen = useCallback(
     (next: GameScreen) => {
       screenRef.current = next;
@@ -215,8 +243,9 @@ export function GameCanvas({
     setCompletedSnapshot(Array.from(completedIdsRef.current));
     setCrashReason(null);
     setVictoryReport(null);
+    clearEffects();
     syncScreen('PLAYING');
-  }, [mission, initialCheckpoint, syncScreen, syncRescueHud]);
+  }, [mission, initialCheckpoint, syncScreen, syncRescueHud, clearEffects]);
 
   // Actions
   const handleControlChange = useCallback(
@@ -281,6 +310,7 @@ export function GameCanvas({
   }, [mission]);
 
   const handleSaveStage = useCallback(() => {
+    if (crashPendingRef.current) return; // never checkpoint a plane that just crashed
     const cp: SavedCheckpoint = {
       missionId: mission.id,
       attemptsLeft: attemptsLeftRef.current,
@@ -318,9 +348,10 @@ export function GameCanvas({
     setHudAircraft({ ...freshPlane });
     setCompletedSnapshot([]);
     setCrashReason(null);
+    clearEffects();
     syncRescueHud();
     syncScreen('PLAYING');
-  }, [mission, syncScreen, syncRescueHud]);
+  }, [mission, syncScreen, syncRescueHud, clearEffects]);
 
   const handleRestartMissionFresh = useCallback(() => {
     attemptsLeftRef.current = mission.maxAttempts;
@@ -347,13 +378,15 @@ export function GameCanvas({
     setHudAircraft({ ...aircraftRef.current });
     setCompletedSnapshot(Array.from(completedIdsRef.current));
     setCrashReason(null);
+    clearEffects();
     syncRescueHud();
     syncScreen('PLAYING');
-  }, [checkpointForThisMission, mission, syncScreen, syncRescueHud]);
+  }, [checkpointForThisMission, mission, syncScreen, syncRescueHud, clearEffects]);
 
   // Keyboard Controls (PC Support)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (crashPendingRef.current) return; // crash playing out; the modal follows
       if (e.code === 'Escape' || e.code === 'KeyP') {
         if (matchRef.current.active) {
           // No pause in two-player games: open the match menu instead
@@ -474,7 +507,14 @@ export function GameCanvas({
           if (frozen) {
             flightAudio.stopEngine();
           }
-          if (screenRef.current === 'PLAYING' && !frozen) {
+          const pending = crashPendingRef.current;
+          if (pending && now >= pending.until) {
+            crashPendingRef.current = null;
+            setCrashing(false);
+            syncScreen(pending.next);
+          }
+          updateEffects(fxRef.current, mission, now < slowmoUntilRef.current ? dt * 0.3 : dt);
+          if (screenRef.current === 'PLAYING' && !frozen && !crashPendingRef.current) {
             elapsedRef.current += dt;
             if (mp.active) mp.beforeStep();
             const passengersBefore = runtimeRef.current.passengers;
@@ -501,15 +541,39 @@ export function GameCanvas({
             flightAudio.updateEngine(
               result.aircraft.throttle,
               result.aircraft.speed,
-              true
+              true,
+              result.aircraft.onGround
             );
+            flightAudio.updateRoll(
+              result.aircraft.speed,
+              result.aircraft.onGround,
+              result.aircraft.braking
+            );
+            trackPlane(fxRef.current, mission, result.aircraft, dt);
+            if (result.justLifted) {
+              spawnLiftoff(fxRef.current, mission, result.aircraft);
+              flightAudio.playLiftoff();
+            }
 
             if (result.aircraft.stallWarning || result.aircraft.lowAltWarning) {
               flightAudio.playWarningBeep();
             }
 
             if (result.justTouchedDown) {
+              const hardness = touchdownHardness(mission, result.aircraft);
+              spawnTouchdown(fxRef.current, mission, result.aircraft, hardness);
               flightAudio.playTouchdown();
+              flightAudio.playTireScreech(hardness);
+            }
+
+            // Explosion effects only for a physical crash, not a failed rule like the Rescue Deadline
+            if (result.crashReason) {
+              if (result.failKind === 'crash') {
+                spawnCrash(fxRef.current, mission, result.aircraft);
+                flightAudio.playExplosion(!!fxRef.current.crash?.inWater);
+              } else {
+                flightAudio.playFailTone();
+              }
             }
 
             if (result.lightningHit) {
@@ -544,19 +608,25 @@ export function GameCanvas({
 
             const consumedByMatch = mp.active && mp.afterStep(result);
             if (consumedByMatch) {
-              if (result.crashReason) flightAudio.playCrash();
-              else if (result.victoryReport) flightAudio.playVictory();
+              if (result.victoryReport) flightAudio.playVictory();
               setHudAircraft({ ...aircraftRef.current });
               setCompletedSnapshot(Array.from(completedIdsRef.current));
               syncRescueHud();
             } else if (result.crashReason) {
-              flightAudio.playCrash();
+              // Attempts are counted now; only the modal waits so the crash can be seen
               const remaining = Math.max(0, attemptsLeftRef.current - 1);
               attemptsLeftRef.current = remaining;
               setAttemptsLeft(remaining);
               setCrashReason(result.crashReason);
               setHudAircraft({ ...result.aircraft });
-              syncScreen(remaining > 0 ? 'CRASHED' : 'OUT_OF_ATTEMPTS');
+              resetControlInputs();
+              flightAudio.stopEngine();
+              if (result.failKind === 'crash') slowmoUntilRef.current = now + CRASH_SLOWMO_MS;
+              crashPendingRef.current = {
+                until: now + CRASH_SCREEN_DELAY_MS,
+                next: remaining > 0 ? 'CRASHED' : 'OUT_OF_ATTEMPTS',
+              };
+              setCrashing(true);
             } else if (result.victoryReport) {
               flightAudio.playVictory();
               setPhase('LANDED');
@@ -639,7 +709,8 @@ export function GameCanvas({
             timeSecRef.current,
             cameraRef.current,
             runtimeRef.current,
-            remotePlane
+            remotePlane,
+            fxRef.current
           );
 
           ctx.restore();
@@ -654,7 +725,7 @@ export function GameCanvas({
       window.cancelAnimationFrame(rafId);
       flightAudio.stopAll();
     };
-  }, [mission, onVictory, showNotice, syncScreen, syncRescueHud]);
+  }, [mission, onVictory, showNotice, syncScreen, syncRescueHud, resetControlInputs]);
 
   // Two-player countdown beeps and result jingles
   useEffect(() => {
@@ -704,12 +775,13 @@ export function GameCanvas({
         saveToast={saveToast}
         onSaveStage={handleSaveStage}
         onToggleMute={handleToggleMute}
-        onPause={() =>
-          isMultiplayer ? match.setMenuOpen(!match.menuOpen) : syncScreen('PAUSED')
-        }
+        onPause={() => {
+          if (isMultiplayer) match.setMenuOpen(!match.menuOpen);
+          else if (!crashPendingRef.current) syncScreen('PAUSED');
+        }}
       />
 
-      {screen === 'PLAYING' && !match.result && (
+      {screen === 'PLAYING' && !match.result && !crashing && (
         <FlightControls
           mission={mission}
           aircraft={hudAircraft}

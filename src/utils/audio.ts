@@ -13,6 +13,11 @@ class FlightAudioEngine {
   private windFilter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
   private weatherStopTimer: number | null = null;
+  private rollSrc: AudioBufferSourceNode | null = null;
+  private rollFilter: BiquadFilterNode | null = null;
+  private rollGain: GainNode | null = null;
+  private squealOsc: OscillatorNode | null = null;
+  private squealGain: GainNode | null = null;
 
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
@@ -43,7 +48,7 @@ class FlightAudioEngine {
     return this.muted;
   }
 
-  public updateEngine(throttle: number, speed: number, active: boolean): void {
+  public updateEngine(throttle: number, speed: number, active: boolean, onGround = false): void {
     if (this.muted || !active) {
       this.stopEngine();
       return;
@@ -68,8 +73,10 @@ class FlightAudioEngine {
       this.engineOsc.start();
     }
 
-    const freq = 46 + throttle * 0.85 + speed * 0.14;
-    const cutoff = 150 + throttle * 4.2;
+    // On the takeoff roll the engine note climbs harder with speed, so the run-up builds
+    const rollBoost = onGround && throttle > 50 ? speed * 0.16 : 0;
+    const freq = 46 + throttle * 0.85 + speed * 0.14 + rollBoost;
+    const cutoff = 150 + throttle * 4.2 + rollBoost * 3;
     const targetGain = 0.015 + (throttle / 100) * 0.04;
 
     const now = ctx.currentTime;
@@ -79,6 +86,7 @@ class FlightAudioEngine {
   }
 
   public stopEngine(): void {
+    this.stopRoll();
     if (this.engineOsc) {
       try {
         this.engineOsc.stop();
@@ -165,6 +173,157 @@ class FlightAudioEngine {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.2);
+  }
+
+  /** Tire screech on touchdown, on top of the thump. hardness 0-1: louder, longer and rougher when hard. */
+  public playTireScreech(hardness: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const h = Math.max(0, Math.min(1, hardness));
+    const now = ctx.currentTime;
+    const dur = 0.22 + h * 0.35;
+    this.playNoiseBurst(ctx, now, dur, 0.05 + h * 0.09, 'bandpass', 2600 + h * 600, 4, 1700);
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(1350 + h * 250, now);
+    osc.frequency.exponentialRampToValueAtTime(900, now + dur);
+    filter.type = 'bandpass';
+    filter.frequency.value = 1500;
+    filter.Q.value = 6;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.012 + h * 0.03, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+    if (h > 0.55) {
+      // A hard landing also bangs the gear
+      this.playTone(ctx, 70, now, 0.3, 0.12 * h, 'sine');
+      this.playNoiseBurst(ctx, now, 0.15, 0.08 * h, 'lowpass', 600, 0.7, 120);
+    }
+  }
+
+  /** The wheels leave the runway: an airy whoosh rising in pitch. */
+  public playLiftoff(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.playNoiseBurst(ctx, now, 0.75, 0.06, 'bandpass', 450, 1.2, 2200);
+    this.playNoiseBurst(ctx, now + 0.05, 0.5, 0.025, 'highpass', 3000, 0.7);
+  }
+
+  /** Tire rumble on the runway and brake squeal. Call every frame; silent in the air or when stopped. */
+  public updateRoll(speed: number, onGround: boolean, braking: boolean): void {
+    if (this.muted) return;
+    const rolling = onGround && speed > 8;
+    const squeal = rolling && braking && speed > 30;
+    if (!rolling && !this.rollSrc) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (!this.rollSrc) {
+      this.rollSrc = ctx.createBufferSource();
+      this.rollSrc.buffer = this.getNoiseBuffer(ctx);
+      this.rollSrc.loop = true;
+      this.rollFilter = ctx.createBiquadFilter();
+      this.rollFilter.type = 'lowpass';
+      this.rollFilter.frequency.value = 160;
+      this.rollGain = ctx.createGain();
+      this.rollGain.gain.value = 0.0001;
+      this.rollSrc.connect(this.rollFilter);
+      this.rollFilter.connect(this.rollGain);
+      this.rollGain.connect(ctx.destination);
+      this.rollSrc.start();
+
+      this.squealOsc = ctx.createOscillator();
+      this.squealOsc.type = 'triangle';
+      this.squealOsc.frequency.value = 1700;
+      this.squealGain = ctx.createGain();
+      this.squealGain.gain.value = 0.0001;
+      this.squealOsc.connect(this.squealGain);
+      this.squealGain.connect(ctx.destination);
+      this.squealOsc.start();
+    }
+    const now = ctx.currentTime;
+    const k = Math.min(1, speed / 180);
+    this.rollFilter!.frequency.setTargetAtTime(140 + k * 420, now, 0.1);
+    this.rollGain!.gain.setTargetAtTime(rolling ? 0.012 + k * 0.05 : 0.0001, now, 0.08);
+    this.squealOsc!.frequency.setTargetAtTime(1500 + k * 500 + Math.sin(now * 37) * 40, now, 0.03);
+    this.squealGain!.gain.setTargetAtTime(squeal ? 0.006 + k * 0.016 : 0.0001, now, 0.06);
+  }
+
+  private stopRoll(): void {
+    for (const node of [this.rollSrc, this.squealOsc]) {
+      if (!node) continue;
+      try {
+        node.stop();
+      } catch {
+        // Already stopped
+      }
+      node.disconnect();
+    }
+    this.rollFilter?.disconnect();
+    this.rollGain?.disconnect();
+    this.squealGain?.disconnect();
+    this.rollSrc = null;
+    this.squealOsc = null;
+    this.rollFilter = null;
+    this.rollGain = null;
+    this.squealGain = null;
+  }
+
+  /** A physical crash: explosion boom, debris rattle and fire crackle (or a heavy splash at sea). */
+  public playExplosion(inWater: boolean): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (inWater) {
+      this.playTone(ctx, 90, now, 0.5, 0.16, 'sine');
+      this.playNoiseBurst(ctx, now, 1.3, 0.2, 'lowpass', 2400, 0.7, 180);
+      this.playNoiseBurst(ctx, now + 0.08, 0.9, 0.09, 'bandpass', 1600, 0.9, 500);
+      for (let i = 0; i < 10; i++) {
+        this.playNoiseBurst(ctx, now + 0.4 + Math.random() * 1.4, 0.08, 0.025, 'bandpass', 900 + Math.random() * 1600, 3);
+      }
+      return;
+    }
+    // Boom: a dropping sine thump plus a long low noise roar
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(95, now);
+    osc.frequency.exponentialRampToValueAtTime(26, now + 0.9);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.32, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.1);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 1.15);
+    this.playNoiseBurst(ctx, now, 0.12, 0.25, 'highpass', 1800, 0.7);
+    this.playNoiseBurst(ctx, now, 1.9, 0.3, 'lowpass', 1600, 0.8, 70);
+    // Debris rattle: metal pieces landing over the next second
+    for (let i = 0; i < 14; i++) {
+      const t = now + 0.25 + Math.random() * 1.2;
+      this.playNoiseBurst(ctx, t, 0.05 + Math.random() * 0.06, 0.03 + Math.random() * 0.04, 'bandpass', 1200 + Math.random() * 3000, 5);
+    }
+    // Fire crackle, thinning out
+    for (let i = 0; i < 26; i++) {
+      const t = now + 0.6 + Math.pow(Math.random(), 1.6) * 3.2;
+      this.playNoiseBurst(ctx, t, 0.025, 0.02 + Math.random() * 0.03, 'highpass', 2500 + Math.random() * 3000, 0.8);
+    }
+  }
+
+  /** A failed attempt that isn't a crash (for example the Rescue Deadline ran out). */
+  public playFailTone(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [440, 370, 311.13, 261.63].forEach((f, i) =>
+      this.playTone(ctx, f, now + i * 0.18, i === 3 ? 0.7 : 0.3, 0.07, 'triangle')
+    );
   }
 
   public playWarningBeep(): void {
