@@ -1,12 +1,14 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { GameCanvas } from './components/GameCanvas';
 import { Lobby } from './components/Lobby';
 import { MainMenu } from './components/MainMenu';
 import { normalizeRoomCode } from './net/session';
 import { MatchConfig, MultiplayerSession } from './net/types';
 import { getMissionById, MISSIONS } from './data/missions';
+import { getNewlyOpenedRegions, getNextStageInRegion, getRegionForStage } from './data/regions';
 import {
   LandingReport,
+  MissionRecord,
   PlayerSaveData,
   SavedCheckpoint,
 } from './types/game';
@@ -46,6 +48,13 @@ export default function App() {
   const [launchCheckpoint, setLaunchCheckpoint] =
     useState<SavedCheckpoint | null>(null);
   const [sessionKey, setSessionKey] = useState<number>(0);
+  /** Regions opened by the latest wins, announced on the World Map until dismissed. */
+  const [newRegionIds, setNewRegionIds] = useState<number[]>([]);
+  /** The Region the World Map zooms to when coming back from a Stage. */
+  const [mapFocusRegionId, setMapFocusRegionId] = useState<number | null>(null);
+  // Read in handleVictory without making it change identity (GameCanvas restarts its loop when it does)
+  const recordsRef = useRef(saveData.records);
+  recordsRef.current = saveData.records;
 
   const handleStartMission = useCallback((missionId: number) => {
     setLaunchCheckpoint(null);
@@ -71,6 +80,15 @@ export default function App() {
   const handleVictory = useCallback(
     (report: LandingReport) => {
       if (activeMissionId === null) return;
+      const before = recordsRef.current;
+      const after: Record<number, MissionRecord> = {
+        ...before,
+        [activeMissionId]: { ...before[activeMissionId], completed: true } as MissionRecord,
+      };
+      const opened = getNewlyOpenedRegions(before, after).map((r) => r.id);
+      if (opened.length > 0) {
+        setNewRegionIds((ids) => [...ids.filter((id) => !opened.includes(id)), ...opened]);
+      }
       setSaveData((prev) =>
         recordMissionVictory(prev, activeMissionId, MISSIONS.length, report)
       );
@@ -78,17 +96,23 @@ export default function App() {
     [activeMissionId]
   );
 
+  const handleBackToMap = useCallback(() => {
+    setMapFocusRegionId(activeMissionId !== null ? getRegionForStage(activeMissionId)?.id ?? null : null);
+    setActiveMissionId(null);
+  }, [activeMissionId]);
+
+  // "Next stage" stays inside the Region; at the end of a Region, go back to the World Map
   const handleNextMission = useCallback(() => {
     if (activeMissionId === null) return;
-    const nextId = activeMissionId + 1;
-    if (nextId <= MISSIONS.length) {
+    const nextId = getNextStageInRegion(activeMissionId);
+    if (nextId !== null) {
       setLaunchCheckpoint(null);
       setActiveMissionId(nextId);
       setSessionKey((k) => k + 1);
     } else {
-      setActiveMissionId(null);
+      handleBackToMap();
     }
-  }, [activeMissionId]);
+  }, [activeMissionId, handleBackToMap]);
 
   const handleImportSave = useCallback((imported: PlayerSaveData) => {
     setSaveData(imported);
@@ -96,6 +120,8 @@ export default function App() {
 
   const handleResetAll = useCallback(() => {
     setSaveData(resetAllProgress());
+    setNewRegionIds([]);
+    setMapFocusRegionId(null);
   }, []);
 
   const handleOpenMultiplayer = useCallback(() => {
@@ -175,11 +201,11 @@ export default function App() {
         mission={mission}
         initialCheckpoint={launchCheckpoint}
         checkpointForThisMission={matchingCheckpoint}
-        hasNextMission={mission.id < MISSIONS.length}
+        hasNextMission={getNextStageInRegion(mission.id) !== null}
         onSaveCheckpoint={handleSaveCheckpoint}
         onVictory={handleVictory}
         onNextMission={handleNextMission}
-        onBackToMenu={() => setActiveMissionId(null)}
+        onBackToMenu={handleBackToMap}
       />
     );
   }
@@ -193,6 +219,9 @@ export default function App() {
       onImportSave={handleImportSave}
       onResetAll={handleResetAll}
       onOpenMultiplayer={handleOpenMultiplayer}
+      newRegionIds={newRegionIds}
+      onDismissNewRegions={() => setNewRegionIds([])}
+      mapFocusRegionId={newRegionIds.length > 0 ? null : mapFocusRegionId}
     />
   );
 }
