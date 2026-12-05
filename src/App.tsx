@@ -25,6 +25,8 @@ import {
   resetAllProgress,
   saveCheckpointData,
 } from './utils/storage';
+import { track } from './utils/analytics';
+import { getNextUpgradePrice } from './game/upgrades';
 
 type AppView = 'menu' | 'lobby' | 'match' | 'hangar';
 
@@ -92,6 +94,8 @@ export default function App() {
         [activeMissionId]: { ...before[activeMissionId], completed: true } as MissionRecord,
       };
       const opened = getNewlyOpenedRegions(before, after).map((r) => r.id);
+      opened.forEach((regionId) => track('region_open', undefined, { regionId }));
+      if (coins) track('coins_earned', activeMissionId, { amount: coins.award.total, pickups: coins.award.pickupCount });
       if (opened.length > 0) {
         setNewRegionIds((ids) => [...ids.filter((id) => !opened.includes(id)), ...opened]);
       }
@@ -109,7 +113,11 @@ export default function App() {
   }, []);
 
   const handlePurchaseUpgrade = useCallback((id: UpgradeId) => {
-    setSaveData((prev) => purchaseUpgrade(prev, id));
+    setSaveData((prev) => {
+      const next = purchaseUpgrade(prev, id);
+      if (next !== prev) track('upgrade_bought', undefined, { upgrade: id, level: next.upgrades[id], price: getNextUpgradePrice(prev.upgrades, id) ?? 0 });
+      return next;
+    });
   }, []);
 
   // The Stage as flown: own Upgrades in single-player and Team, the Stock Plane in Race

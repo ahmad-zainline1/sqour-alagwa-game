@@ -31,6 +31,10 @@ jobs:
 
       - name: Build static site
         run: npm run build
+        env:
+          # Stats/admin API address (docs/adr/0003). Empty until the Cloudflare Worker exists,
+          # in which case the game ships with statistics and Feedback turned off.
+          VITE_API_URL: ${{ vars.API_URL }}
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

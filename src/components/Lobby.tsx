@@ -34,6 +34,7 @@ import {
   NICKNAME_STORAGE_KEY,
 } from '../net/types';
 import { PlayerSaveData } from '../types/game';
+import { track } from '../utils/analytics';
 
 interface LobbyProps {
   saveData: PlayerSaveData;
@@ -192,7 +193,9 @@ export function Lobby({ saveData, initialRoomCode, existingSession, lastMatch, o
       setRoomCode(code);
       setSession(s);
       setPhase(s.isConnected() ? 'connected' : 'waiting');
+      track('room_created', undefined, { mode });
     } catch (e) {
+      track('room_failed', undefined, { reason: `create: ${String((e as Error).message).slice(0, 120)}` });
       setError((e as Error).message);
       setPhase('choose');
     }
@@ -215,7 +218,9 @@ export function Lobby({ saveData, initialRoomCode, existingSession, lastMatch, o
       setPeerName(s.getPeerName());
       setPhase('connected');
       s.send({ type: 'ready', ready: false });
+      track('room_joined');
     } catch (e) {
+      track('room_failed', undefined, { reason: `join: ${String((e as Error).message).slice(0, 120)}` });
       setError((e as Error).message);
       setPhase('choose');
     }

@@ -5,6 +5,7 @@ import {
   Coins,
   Copy,
   Download,
+  MessageSquareHeart,
   PlaneTakeoff,
   RotateCcw,
   Trash2,
@@ -16,6 +17,9 @@ import { getMissionById, MISSIONS } from '../data/missions';
 import { getSuggestedStageId, isRegionAvailable, REGIONS } from '../data/regions';
 import { PlayerSaveData } from '../types/game';
 import { exportSaveCode, importSaveCode } from '../utils/storage';
+import { isApiConfigured } from '../net/api';
+import { isStatsOptedOut, setStatsOptOut } from '../utils/analytics';
+import { FeedbackModal } from './FeedbackModal';
 import hangarBackdropUrl from '../assets/images/hangar_sky_backdrop_1796131643419.jpg';
 import { WorldMap } from './WorldMap';
 
@@ -58,6 +62,9 @@ export function MainMenu({
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [statsOn, setStatsOn] = useState(() => !isStatsOptedOut());
+  const apiOn = isApiConfigured();
 
   const completedCount = Object.values(saveData.records).filter(
     (r) => r.completed
@@ -175,6 +182,17 @@ export function MainMenu({
               <Coins className="h-3.5 w-3.5" />
               <span className="cockpit-num">{coins.toLocaleString('en-US')}</span>
             </span>
+          )}
+          {apiOn && (
+            <button
+              type="button"
+              onClick={() => setFeedbackOpen(true)}
+              aria-label="رأيك"
+              className="flex items-center gap-2 rounded-xl border border-slate-600 bg-[#141F32]/90 px-3 py-2.5 text-xs font-extrabold text-slate-100 transition-colors hover:border-amber-400 sm:px-4 sm:text-sm whitespace-nowrap shrink-0"
+            >
+              <MessageSquareHeart className="h-4 w-4 text-amber-400" />
+              <span className="hidden sm:inline">رأيك</span>
+            </button>
           )}
           <button
             type="button"
@@ -369,7 +387,15 @@ export function MainMenu({
             </p>
           </div>
         </section>
+
+        {apiOn && statsOn && (
+          <p className="mt-10 text-center text-[11px] text-slate-500">
+            نجمع إحصاءات مجهولة لتحسين اللعبة
+          </p>
+        )}
       </div>
+
+      {feedbackOpen && <FeedbackModal onClose={() => setFeedbackOpen(false)} />}
 
       {/* Save Manager Modal */}
       {saveModalOpen && (
@@ -453,6 +479,27 @@ export function MainMenu({
               <p className="mt-3 text-xs font-semibold text-amber-300">
                 {saveFeedback}
               </p>
+            )}
+
+            {apiOn && (
+              <label className="mt-5 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#0B1320] px-3.5 py-3">
+                <span>
+                  <span className="block text-xs font-bold text-slate-200">إرسال إحصاءات مجهولة</span>
+                  <span className="mt-0.5 block text-[11px] text-slate-400">
+                    تساعدنا على تحسين اللعبة. لا نجمع اسمك ولا أي معلومات شخصية.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={statsOn}
+                  onChange={(e) => {
+                    setStatsOptOut(!e.target.checked);
+                    setStatsOn(e.target.checked);
+                  }}
+                  className="h-5 w-5 shrink-0 accent-amber-500"
+                />
+              </label>
             )}
 
             {/* Reset All Progress */}
