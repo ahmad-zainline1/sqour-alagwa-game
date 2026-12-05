@@ -19,6 +19,14 @@ import {
   LIGHTNING_WARN_TIME,
 } from './runtime';
 import { getTerrainHeight } from './terrain';
+import {
+  drawEffectsOverlay,
+  drawEffectsWorld,
+  EffectsState,
+  getCrashFocus,
+  getEffectsShake,
+  isPlaneWrecked,
+} from './effects';
 import type { RemotePlaneView } from '../net/types';
 
 interface CameraState {
@@ -87,28 +95,33 @@ export function renderFlightScene(
   timeSec: number,
   camera: CameraState,
   runtime: MissionRuntime,
-  remote: RemotePlaneView | null = null
+  remote: RemotePlaneView | null = null,
+  fx: EffectsState | null = null
 ): void {
   // Smooth camera tracking with slight look-ahead in facing direction
   const zoom = width < 768 ? 0.72 : width < 1100 ? 0.85 : 0.96;
   const viewW = width / zoom;
   const viewH = height / zoom;
 
-  const lookAheadX = aircraft.facing * Math.min(220, 90 + aircraft.speed * 0.42);
+  // Right after a crash the camera stays on the crash site (the plane may already be respawning)
+  const crashFocus = getCrashFocus(fx);
+  const focusX = crashFocus?.x ?? aircraft.x;
+  const focusY = crashFocus?.y ?? aircraft.y;
+  const lookAheadX = crashFocus ? 0 : aircraft.facing * Math.min(220, 90 + aircraft.speed * 0.42);
   const targetCamX = Math.max(
     0,
-    Math.min(mission.worldWidth - viewW, aircraft.x + lookAheadX - viewW * 0.5)
+    Math.min(mission.worldWidth - viewW, focusX + lookAheadX - viewW * 0.5)
   );
   const targetCamY = Math.max(
     -35,
-    Math.min(mission.ceiling - viewH * 0.65, aircraft.y - viewH * 0.42)
+    Math.min(mission.ceiling - viewH * 0.65, focusY - viewH * 0.42)
   );
 
   camera.x += (targetCamX - camera.x) * 0.1;
   camera.y += (targetCamY - camera.y) * 0.1;
 
   // Turbulence camera shake: affects this frame's drawing only, never the stored camera.
-  const shakePx = runtime.shake * 6;
+  const shakePx = Math.max(runtime.shake * 6, getEffectsShake(fx));
   const shakeX = shakePx > 0 ? (Math.random() * 2 - 1) * shakePx : 0;
   const shakeY = shakePx > 0 ? (Math.random() * 2 - 1) * shakePx : 0;
 
@@ -486,6 +499,9 @@ export function renderFlightScene(
     if (a > flashAlpha) flashAlpha = a;
   }
 
+  // 11c. Takeoff/landing/crash effects and the wreck
+  if (fx) drawEffectsWorld(ctx, fx, toScreenX, toScreenY, zoom);
+
   // 12. Aircraft Sprites: the partner's plane first, then mine on top
   const remoteVisible = !!remote && !remote.respawning && remote.alpha > 0.02;
   let remoteSx = 0;
@@ -504,9 +520,12 @@ export function renderFlightScene(
 
   const planeSx = toScreenX(aircraft.x);
   const planeSy = toScreenY(aircraft.y + 11);
-  drawAircraft(ctx, planeSx, planeSy, aircraft, zoom, mission.nightMode, OWN_LIVERY);
+  const wrecked = isPlaneWrecked(fx, aircraft);
+  if (!wrecked) {
+    drawAircraft(ctx, planeSx, planeSy, aircraft, zoom, mission.nightMode, OWN_LIVERY);
+  }
 
-  if (runtime.passengers > 0) {
+  if (runtime.passengers > 0 && !wrecked) {
     ctx.save();
     ctx.font = '700 11px Cairo, sans-serif';
     ctx.textAlign = 'center';
@@ -553,6 +572,9 @@ export function renderFlightScene(
     ctx.fillStyle = `rgba(255, 255, 255, ${flashAlpha.toFixed(3)})`;
     ctx.fillRect(0, 0, width, height);
   }
+
+  // 12e. Explosion flash
+  if (fx) drawEffectsOverlay(ctx, fx, width, height);
 
   // 13. Next Target Off-Screen Guidance Arrow
   const guide = getGuideTarget(mission, runtime, completedIds);

@@ -53,13 +53,20 @@ export function createInitialAircraft(mission: MissionConfig): AircraftState {
   };
 }
 
+/** Why an attempt failed: a physical crash, or a rule such as the Rescue Deadline running out. */
+export type FailKind = 'crash' | 'deadline';
+
 export interface PhysicsStepResult {
   aircraft: AircraftState;
   phase: FlightPhase;
   crashReason: string | null;
+  /** Set together with crashReason. Only 'crash' gets explosion effects. */
+  failKind: FailKind | null;
   victoryReport: LandingReport | null;
   newlyCompletedObjectiveIds: string[];
   justTouchedDown: boolean;
+  /** The wheels left the runway this step. */
+  justLifted: boolean;
   noticeText: string | null;
   lightningHit: boolean;
   rescueUpdated: boolean;
@@ -158,6 +165,8 @@ export function stepFlightPhysics(
   let crashReason: string | null = null;
   let victoryReport: LandingReport | null = null;
   let justTouchedDown = false;
+  let justLifted = false;
+  let deadlineFailed = false;
   let noticeText: string | null = null;
   let lightningHit = false;
   let rescueUpdated = false;
@@ -314,6 +323,7 @@ export function stepFlightPhysics(
     // Check liftoff
     if (plane.speed >= LIFTOFF_SPEED && plane.pitch > 0.055) {
       plane.onGround = false;
+      justLifted = true;
       plane.vy = Math.max(24, Math.sin(plane.pitch) * plane.speed * WORLD_SPEED_FACTOR);
       plane.y += plane.vy * dt + 2;
       plane.touchdownSpeed = null;
@@ -444,22 +454,7 @@ export function stepFlightPhysics(
           plane.touchdownRate = plane.vy;
           plane.vy = 0;
           plane.pitch = 0;
-          justTouchedDown = true;
-
-          // Tire smoke burst
-          for (let i = 0; i < 8; i++) {
-            particles.push({
-              x: plane.x + (Math.random() - 0.5) * 14,
-              y: curGround + 3,
-              vx: -plane.facing * (12 + Math.random() * 25),
-              vy: 6 + Math.random() * 14,
-              life: 0.55,
-              maxLife: 0.55,
-              size: 4 + Math.random() * 4,
-              color: 'rgba(226, 232, 240, 0.7)',
-              kind: 'smoke',
-            });
-          }
+          justTouchedDown = true; // tire smoke comes from effects.ts
 
           if (touchedLand && completedIds.size < objectives.length) {
             noticeText = 'هبطت بنجاح لكن لم تكتمل كل المهام بعد — يمكنك الإقلاع مجدداً لإكمالها!';
@@ -654,6 +649,7 @@ export function stepFlightPhysics(
     objectives.some((o) => isRescueObjective(o) && !completedIds.has(o.id))
   ) {
     crashReason = 'انتهت مهلة الإنقاذ! لم يتم إجلاء جميع الناجين في الوقت المحدد.';
+    deadlineFailed = true;
   }
 
   // 10. Determine Phase & Check Victory
@@ -689,9 +685,11 @@ export function stepFlightPhysics(
     aircraft: plane,
     phase,
     crashReason,
+    failKind: crashReason ? (deadlineFailed ? 'deadline' : 'crash') : null,
     victoryReport,
     newlyCompletedObjectiveIds,
     justTouchedDown,
+    justLifted,
     noticeText,
     lightningHit,
     rescueUpdated,
