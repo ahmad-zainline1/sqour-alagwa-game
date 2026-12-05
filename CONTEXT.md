@@ -137,3 +137,23 @@ In two-player games, a crashed plane comes back at the departure runway after a 
 
 **Nickname (الاسم المستعار)**:
 The name shown above a player's plane to the other player.
+
+### Dev team
+
+**Player (لاعب)**:
+Anyone playing the game in a browser, counted once per device and anonymous unless they register.
+_Avoid_: User, visitor (a visit is one Session, not a person)
+
+**Session (جلسة)**:
+One continuous visit by a Player, from opening the game until leaving it.
+
+**Feedback (رأي)**:
+A star rating from a Player, with an optional short comment and the Stage it is about. Only Admins ever see it.
+_Avoid_: Review, comment (a comment is only the text part)
+
+**Admin (مشرف)**:
+A member of the dev team who can open the Admin Dashboard. Admins are people, not a shared password.
+_Avoid_: Moderator, owner
+
+**Admin Dashboard (لوحة المشرف)**:
+The hidden screen where Admins see statistics and Feedback and take admin actions. Nothing in the game links to it.
