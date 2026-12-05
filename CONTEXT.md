@@ -14,9 +14,12 @@ _Avoid_: Level. "Mission" is fine in code (`MissionConfig`), but say "Stage" in 
 One task inside a Stage that must be completed before landing counts as a win.
 _Avoid_: Task, goal, checkpoint
 
-**Chapter (فصل)**:
-A themed group of consecutive Stages shown together in the menu.
-_Avoid_: World, episode
+**Region (منطقة)**:
+A place on the World Map holding a group of consecutive, related Stages. Finishing a Region opens the Regions that follow it on the map; a Region can branch, so two Regions can be open at once. Inside a Region, Stages open one after another.
+_Avoid_: Chapter (the old name), world, episode, zone
+
+**World Map (خريطة العالم)**:
+An illustrated, made-up world that shows every Region and its Stages along a flight path. It is not a real-world map.
 
 **Difficulty (الصعوبة)**:
 How hard a Stage is rated: easy (سهل), medium (متوسط), hard (صعب), or expert (خبير).
@@ -39,6 +42,13 @@ A runway partway along the route where Survivors are dropped off so the plane ca
 
 **Rescue Deadline (مهلة الإنقاذ)**:
 A per-Stage countdown, used only in hard and expert Stages. If Survivors aren't rescued before it ends, the attempt fails.
+
+**Predator (حيوان مفترس)**:
+An animal that closes in on Survivors at a Rescue Site. If it reaches them before they have all boarded, they are caught (shown as a cartoon pounce, never gore) and the attempt fails.
+_Avoid_: Enemy, monster
+
+**Scare (إخافة)**:
+A low pass over a Predator that drives it back for a few seconds. It doesn't remove the Predator.
 
 **Life Raft Drop (إنزال قارب نجاة)**:
 An Objective at sea where the pilot drops a raft to Survivors instead of landing to pick them up.
@@ -76,6 +86,29 @@ A runway where braking takes longer, even when there is no Rain.
 **Rescue Bonus (مكافأة الإنقاذ)**:
 Extra score for each Survivor carried to safety and for any time left on the Rescue Deadline.
 
+### Coins and upgrades
+
+**Coin (عملة)**:
+The currency the pilot spends on Upgrades. Only single-player games earn Coins.
+
+**Coin Pickup (عملة طائرة)**:
+A Coin floating along a Stage's route. It is only kept if that attempt wins the Stage, and each one can be kept only once.
+_Avoid_: Collectible, token
+
+**Stage Reward (مكافأة المرحلة)**:
+Coins given for winning a Stage: a full amount the first time, a small amount on replays, and a bonus for beating your best stars.
+
+**Upgrade (ترقية)**:
+A permanent improvement to the plane, bought with Coins, with three levels. There are six: Engine, Fuel Tank, Landing Gear, Brakes, Cabin, Shielding. Every Stage can still be won without any.
+_Avoid_: Power-up (a power-up is temporary; an Upgrade is not)
+
+**Hangar (حظيرة الطائرات)**:
+The screen where the pilot spends Coins on Upgrades.
+_Avoid_: Shop, store
+
+**Stock Plane (طائرة أساسية)**:
+The plane with no Upgrades. Both players fly it in Race.
+
 ### Two-player
 
 **Room (غرفة)**:
@@ -92,11 +125,11 @@ The player who joined someone else's Room.
 How two players play a Stage together: Team or Race.
 
 **Team (فريق واحد)**:
-A Mode where both players share one list of Objectives and one pool of attempts. The Stage is won when every Objective is done and both planes have landed.
+A Mode where both players share one list of Objectives and one pool of attempts. The Stage is won when every Objective is done and both planes have landed. Each player flies with their own Upgrades.
 _Avoid_: Co-op, alliance
 
 **Race (سباق)**:
-A Mode where each player has their own copy of the Objectives. The first to finish them all and land safely wins.
+A Mode where each player has their own copy of the Objectives. The first to finish them all and land safely wins. Both fly the Stock Plane.
 _Avoid_: Versus, competition, PvP
 
 **Respawn (إعادة الظهور)**:
