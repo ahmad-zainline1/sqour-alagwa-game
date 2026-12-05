@@ -1,6 +1,6 @@
 # صقور الأجواء (sqour-alagwa-game)
 
-Browser flight game in Arabic: takeoff/landing challenges and missions with saved progress. React 19 + Vite 8 + Tailwind 4 + TypeScript. It is a fully static site with no backend and no API key.
+Browser flight game in Arabic: takeoff/landing challenges and missions with saved progress. React 19 + Vite 8 + Tailwind 4 + TypeScript. The game is a static site on GitHub Pages and plays fully offline. A small Cloudflare Worker + D1 API (`worker/`, ADR 0003) collects anonymous statistics and Feedback and serves the hidden Admin Dashboard. The game only talks to it when the `API_URL` repo variable is set.
 
 - Repo: https://github.com/ahmad-zainline1/sqour-alagwa-game
 - Live: https://ahmad-zainline1.github.io/sqour-alagwa-game/
@@ -15,6 +15,9 @@ Browser flight game in Arabic: takeoff/landing challenges and missions with save
 - `CONTEXT.md`: the game's glossary (Stage, Objective, Survivor, Storm Cell, Team, Race…). `docs/adr/`: decisions
 - `src/utils/storage.ts`: localStorage saves and checkpoints. `src/utils/audio.ts`: sound
 - `src/types/game.ts`: shared types
+- `src/net/apiTypes.ts`: the game/API contract, used by both sides. `src/net/api.ts`: the API client (does nothing without `VITE_API_URL`). `src/utils/analytics.ts`: the statistics queue and opt-out
+- `worker/`: the Cloudflare Worker (its own `package.json`; `npm run typecheck`, `npm run smoke` against a local D1). `worker/migrations/`: D1 schema. Deployed by `.github/workflows/deploy-worker.yml`
+- `scripts/setup-cloudflare.sh`: an interactive wizard for the one-time Cloudflare account, D1 and GitHub secrets setup
 
 ## Commands
 
@@ -45,5 +48,6 @@ Push as **ahmad-zainline1**, not the other account (ahmedtoson) signed in on thi
 ## Don't commit
 
 - `yousef-game.zip` (an archive copy of the source)
-- `.env*` files other than `.env.example`
+- `.env*` files other than `.env.example` (the setup wizard writes `.env.cloudflare`)
+- `worker/.dev.vars`
 - `node_modules/` and `dist/`
