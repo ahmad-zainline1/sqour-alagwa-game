@@ -10,6 +10,7 @@ The game keeps working when this API is down.
 cd worker
 npm install
 printf 'DEV_ADMIN_LOGIN=ahmad-zainline1\n' > .dev.vars   # gitignored; lets token "dev" act as that Admin on localhost only
+# DEV_ADMIN_LOGIN must also be in ADMIN_GITHUB_LOGINS. If you use another login, add ADMIN_GITHUB_LOGINS=<that login> to .dev.vars, and add ALLOWED_ORIGINS for any preview port other than 3000/4173.
 npm run db:migrate:local
 npx wrangler dev --port 8787 --test-scheduled
 npm run smoke                                            # in another terminal: every endpoint, happy and invalid
