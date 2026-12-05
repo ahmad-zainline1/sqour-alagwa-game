@@ -15,6 +15,14 @@ import {
   updateEffects,
 } from '../game/effects';
 import {
+  attemptPickupKeys,
+  attemptPickupTotals,
+  CoinAttemptState,
+  computeCoinAward,
+  createCoinAttempt,
+  stepCoinPickups,
+} from '../game/coins';
+import {
   createRuntime,
   DropKind,
   getDropKind,
@@ -27,12 +35,14 @@ import { useMultiplayerMatch } from '../game/useMultiplayerMatch';
 import { MatchConfig } from '../net/types';
 import {
   AircraftState,
+  CoinAward,
   ControlInput,
   DroppedPayload,
   FlightPhase,
   GameScreen,
   LandingReport,
   MissionConfig,
+  MissionRecord,
   MissionRuntime,
   Particle,
   SavedCheckpoint,
@@ -59,9 +69,15 @@ interface GameCanvasProps {
   checkpointForThisMission: SavedCheckpoint | null;
   hasNextMission: boolean;
   onSaveCheckpoint: (checkpoint: SavedCheckpoint) => void;
-  onVictory: (report: LandingReport) => void;
+  onVictory: (report: LandingReport, coins?: { award: CoinAward; pickupKeys: string[] }) => void;
   onNextMission: () => void;
   onBackToMenu: () => void;
+  /** Saved keys of Coin Pickups kept in earlier wins (not drawn again). */
+  keptCoinIds?: string[];
+  /** This Stage's record before the current attempt, for the Stage Reward. */
+  previousRecord?: MissionRecord | null;
+  /** Offered after running out of attempts when an Upgrade is affordable. */
+  onOpenHangar?: () => void;
   /** Present for an online two-player match; single-player progress is never touched then. */
   multiplayer?: MatchConfig;
   onBackToLobby?: () => void;
@@ -78,8 +94,33 @@ export function GameCanvas({
   onBackToMenu,
   multiplayer,
   onBackToLobby,
+  keptCoinIds,
+  previousRecord,
+  onOpenHangar,
 }: GameCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Coin Pickups: single-player only; kept only if this attempt wins
+  const coinsEnabled = !multiplayer;
+  const keptCoinIdsRef = useRef<string[]>(keptCoinIds ?? []);
+  keptCoinIdsRef.current = keptCoinIds ?? [];
+  const previousRecordRef = useRef<MissionRecord | null>(previousRecord ?? null);
+  previousRecordRef.current = previousRecord ?? null;
+  const coinStateRef = useRef<CoinAttemptState>(
+    createCoinAttempt(mission, keptCoinIds ?? [], initialCheckpoint?.collectedCoinIds, coinsEnabled)
+  );
+  const [attemptCoins, setAttemptCoins] = useState<number>(
+    () => attemptPickupTotals(coinStateRef.current).value
+  );
+  const [coinAward, setCoinAward] = useState<CoinAward | null>(null);
+  const resetCoins = useCallback(
+    (carried?: string[]) => {
+      coinStateRef.current = createCoinAttempt(mission, keptCoinIdsRef.current, carried, coinsEnabled);
+      setAttemptCoins(attemptPickupTotals(coinStateRef.current).value);
+      setCoinAward(null);
+    },
+    [mission, coinsEnabled]
+  );
 
   // Core simulation refs (60fps loop without React GC overhead)
   const aircraftRef = useRef<AircraftState>(
@@ -235,6 +276,7 @@ export function GameCanvas({
       y: Math.max(0, startPlane.y - 160),
     };
     syncRescueHud();
+    resetCoins(initialCheckpoint?.collectedCoinIds);
     const initAttempts = initialCheckpoint?.attemptsLeft ?? mission.maxAttempts;
     attemptsLeftRef.current = initAttempts;
     setAttemptsLeft(initAttempts);
@@ -245,7 +287,7 @@ export function GameCanvas({
     setVictoryReport(null);
     clearEffects();
     syncScreen('PLAYING');
-  }, [mission, initialCheckpoint, syncScreen, syncRescueHud, clearEffects]);
+  }, [mission, initialCheckpoint, syncScreen, syncRescueHud, clearEffects, resetCoins]);
 
   // Actions
   const handleControlChange = useCallback(
@@ -320,11 +362,12 @@ export function GameCanvas({
       phase,
       savedAt: new Date().toISOString(),
       runtime: toSavedRuntime(runtimeRef.current),
+      collectedCoinIds: coinsEnabled ? Array.from(coinStateRef.current.collected) : undefined,
     };
     onSaveCheckpoint(cp);
     setSaveToast(true);
     window.setTimeout(() => setSaveToast(false), 2400);
-  }, [mission.id, onSaveCheckpoint, phase]);
+  }, [mission.id, onSaveCheckpoint, phase, coinsEnabled]);
 
   const handleToggleMute = useCallback(() => {
     const next = !flightAudio.isMuted();
@@ -349,9 +392,10 @@ export function GameCanvas({
     setCompletedSnapshot([]);
     setCrashReason(null);
     clearEffects();
+    resetCoins();
     syncRescueHud();
     syncScreen('PLAYING');
-  }, [mission, syncScreen, syncRescueHud, clearEffects]);
+  }, [mission, syncScreen, syncRescueHud, clearEffects, resetCoins]);
 
   const handleRestartMissionFresh = useCallback(() => {
     attemptsLeftRef.current = mission.maxAttempts;
@@ -379,9 +423,10 @@ export function GameCanvas({
     setCompletedSnapshot(Array.from(completedIdsRef.current));
     setCrashReason(null);
     clearEffects();
+    resetCoins(checkpointForThisMission.collectedCoinIds);
     syncRescueHud();
     syncScreen('PLAYING');
-  }, [checkpointForThisMission, mission, syncScreen, syncRescueHud, clearEffects]);
+  }, [checkpointForThisMission, mission, syncScreen, syncRescueHud, clearEffects, resetCoins]);
 
   // Keyboard Controls (PC Support)
   useEffect(() => {
@@ -538,6 +583,14 @@ export function GameCanvas({
 
             aircraftRef.current = result.aircraft;
 
+            if (coinsEnabled && !result.crashReason) {
+              const got = stepCoinPickups(coinStateRef.current, result.aircraft, timeSecRef.current);
+              if (got.length > 0) {
+                flightAudio.playCoin();
+                setAttemptCoins(attemptPickupTotals(coinStateRef.current).value);
+              }
+            }
+
             flightAudio.updateEngine(
               result.aircraft.throttle,
               result.aircraft.speed,
@@ -632,7 +685,21 @@ export function GameCanvas({
               setPhase('LANDED');
               setHudAircraft({ ...result.aircraft });
               setVictoryReport(result.victoryReport);
-              onVictory(result.victoryReport);
+              if (coinsEnabled) {
+                const award = computeCoinAward(
+                  mission,
+                  previousRecordRef.current,
+                  result.victoryReport,
+                  attemptPickupTotals(coinStateRef.current)
+                );
+                setCoinAward(award);
+                onVictory(result.victoryReport, {
+                  award,
+                  pickupKeys: attemptPickupKeys(coinStateRef.current),
+                });
+              } else {
+                onVictory(result.victoryReport);
+              }
               syncScreen('VICTORY');
             } else if (now - lastHudSyncRef.current >= 65) {
               lastHudSyncRef.current = now;
@@ -710,7 +777,8 @@ export function GameCanvas({
             cameraRef.current,
             runtimeRef.current,
             remotePlane,
-            fxRef.current
+            fxRef.current,
+            coinsEnabled ? coinStateRef.current : null
           );
 
           ctx.restore();
@@ -725,7 +793,7 @@ export function GameCanvas({
       window.cancelAnimationFrame(rafId);
       flightAudio.stopAll();
     };
-  }, [mission, onVictory, showNotice, syncScreen, syncRescueHud, resetControlInputs]);
+  }, [mission, onVictory, showNotice, syncScreen, syncRescueHud, resetControlInputs, coinsEnabled]);
 
   // Two-player countdown beeps and result jingles
   useEffect(() => {
@@ -744,7 +812,7 @@ export function GameCanvas({
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     const w = window as unknown as Record<string, unknown>;
-    w.__sqour = { aircraftRef, runtimeRef, completedIdsRef, elapsedRef, mission };
+    w.__sqour = { aircraftRef, runtimeRef, completedIdsRef, elapsedRef, mission, coinStateRef };
     return () => {
       delete w.__sqour;
     };
@@ -769,6 +837,7 @@ export function GameCanvas({
         completedIds={completedIdSet}
         attemptsLeft={attemptsLeft}
         rescue={rescueInfo}
+        attemptCoins={coinsEnabled ? attemptCoins : undefined}
         multiplayer={match.hudInfo ?? undefined}
         muted={muted}
         notice={notice}
@@ -836,6 +905,8 @@ export function GameCanvas({
         attemptsLeft={attemptsLeft}
         crashReason={crashReason}
         victoryReport={victoryReport}
+        coinAward={coinAward}
+        onOpenHangar={onOpenHangar}
         hasNextMission={hasNextMission}
         checkpointForThisMission={checkpointForThisMission}
         onResume={() => syncScreen('PLAYING')}

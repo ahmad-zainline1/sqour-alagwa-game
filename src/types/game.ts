@@ -1,5 +1,30 @@
 export type Difficulty = 'easy' | 'medium' | 'hard' | 'expert';
 
+export type UpgradeId = 'engine' | 'fuel' | 'gear' | 'brakes' | 'cabin' | 'shield';
+
+/** Level 0-3 for each Upgrade; all zeros is the Stock Plane. */
+export type UpgradeLevels = Record<UpgradeId, number>;
+
+/** Physics multipliers that come from Upgrades (all 1 / 0 for the Stock Plane). */
+export interface AircraftPerf {
+  thrust: number; // Engine: thrust and climb multiplier
+  fuelDrain: number; // Fuel Tank: fuel use multiplier
+  safeLandingBonus: number; // Landing Gear: extra km/h on the safe touchdown speed
+  sinkTolerance: number; // Landing Gear: extra vertical touchdown speed tolerated (m/s)
+  brake: number; // Brakes: braking deceleration multiplier
+  extraCapacity: number; // Cabin: extra Survivors carried
+  engineOut: number; // Shielding: engine-out duration multiplier after a Lightning Strike
+  turbulence: number; // Shielding: turbulence strength multiplier
+}
+
+/** A Coin floating along a Stage's route. */
+export interface CoinPickup {
+  id: string;
+  x: number;
+  y: number;
+  value: number;
+}
+
 export type ObjectiveType = 'ring' | 'drop' | 'fire' | 'beacon' | 'rescue' | 'raft';
 
 export interface MissionObjective {
@@ -93,6 +118,8 @@ export interface MissionConfig {
   scenery?: 'city' | 'canyon';
   sky: SkyPalette;
   hasDropAction: boolean;
+  coins?: CoinPickup[]; // Coin Pickups along the route
+  perf?: AircraftPerf; // Set by applyUpgradesToMission; absent = Stock Plane
 }
 
 export interface AircraftState {
@@ -209,6 +236,7 @@ export interface SavedCheckpoint {
   phase: FlightPhase;
   savedAt: string;
   runtime?: SavedRuntime;
+  collectedCoinIds?: string[]; // Coin Pickups collected so far in this attempt
 }
 
 export interface MissionRecord {
@@ -223,4 +251,18 @@ export interface PlayerSaveData {
   unlockedMissionId: number;
   records: Record<number, MissionRecord>;
   checkpoint: SavedCheckpoint | null;
+  coins: number;
+  upgrades: UpgradeLevels;
+  collectedCoinIds: string[]; // `${missionId}:${coinId}`: Coin Pickups kept forever
+  coinRewardsGranted?: boolean; // Retroactive first-clear Stage Rewards already given
+}
+
+/** Coins earned by one won attempt, shown in the Victory modal. */
+export interface CoinAward {
+  stageReward: number; // First clear or replay amount
+  starBonus: number; // Bonus for beating the best stars
+  pickups: number; // Value of Coin Pickups kept this win
+  pickupCount: number;
+  total: number;
+  firstClear: boolean;
 }

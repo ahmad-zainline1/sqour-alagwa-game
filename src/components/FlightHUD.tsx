@@ -30,6 +30,8 @@ interface FlightHUDProps {
   saveToast: boolean;
   rescue: RescueHudInfo;
   multiplayer?: MultiplayerHudInfo;
+  /** Value of Coin Pickups collected this attempt (single-player only). */
+  attemptCoins?: number;
   onSaveStage: () => void;
   onToggleMute: () => void;
   onPause: () => void;
@@ -122,11 +124,24 @@ export function FlightHUD({
   saveToast,
   rescue,
   multiplayer,
+  attemptCoins,
   onSaveStage,
   onToggleMute,
   onPause,
 }: FlightHUDProps) {
   const mp = multiplayer;
+  const coinItem =
+    attemptCoins !== undefined ? (
+      <>
+        <span aria-hidden="true" className="text-slate-600">
+          ·
+        </span>
+        <span title="عملات هذه المحاولة: تُحفظ عند الفوز">
+          <span aria-hidden="true">🪙</span>{' '}
+          <strong className="cockpit-num text-yellow-300">{attemptCoins}</strong>
+        </span>
+      </>
+    ) : null;
   // Race hides the attempts counter; Team shows the shared pool
   const attemptsDisplay =
     mp?.mode === 'team' ? mp.sharedAttemptsLeft ?? attemptsLeft : attemptsLeft;
@@ -341,6 +356,7 @@ export function FlightHUD({
             )}
             {rescueItems}
             {deadlineItem}
+            {coinItem}
           </div>
           <div className="mt-1 text-xs font-medium text-slate-300">
             {getPhaseLabel(phase, mission.hasDropAction, hasRescueSites)}
@@ -416,6 +432,7 @@ export function FlightHUD({
           )}
           {rescueItems}
           {deadlineItem}
+          {coinItem}
         </div>
       </div>
 

@@ -622,6 +622,27 @@ class FlightAudioEngine {
     this.playNoiseBurst(ctx, now + 0.05, 0.3, 0.04, 'highpass', 4000, 0.7);
   }
 
+  /** A Coin Pickup: a bright two-note "ding". */
+  public playCoin(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.playTone(ctx, 987.77, now, 0.09, 0.05, 'square');
+    this.playTone(ctx, 1318.51, now + 0.07, 0.28, 0.05, 'square');
+  }
+
+  /** An Upgrade bought in the Hangar: a ratchet click and a rising chime. */
+  public playPurchase(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.playNoiseBurst(ctx, now, 0.08, 0.05, 'bandpass', 2400, 2);
+    this.playNoiseBurst(ctx, now + 0.09, 0.08, 0.05, 'bandpass', 2800, 2);
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) =>
+      this.playTone(ctx, f, now + 0.16 + i * 0.07, i === 3 ? 0.45 : 0.18, 0.06, 'triangle')
+    );
+  }
+
   /** Match countdown: 600 Hz tick, or a longer 900 Hz beep on «انطلق!». */
   public playCountdownBeep(final: boolean): void {
     const ctx = this.ensureContext();
