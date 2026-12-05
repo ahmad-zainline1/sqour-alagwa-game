@@ -31,6 +31,7 @@ import {
   toSavedRuntime,
 } from '../game/runtime';
 import { getStripAt } from '../game/terrain';
+import { advancePredatorVisuals } from '../game/predators';
 import { useMultiplayerMatch } from '../game/useMultiplayerMatch';
 import { MatchConfig } from '../net/types';
 import {
@@ -559,6 +560,7 @@ export function GameCanvas({
             syncScreen(pending.next);
           }
           updateEffects(fxRef.current, mission, now < slowmoUntilRef.current ? dt * 0.3 : dt);
+          advancePredatorVisuals(runtimeRef.current, dt);
           if (screenRef.current === 'PLAYING' && !frozen && !crashPendingRef.current) {
             elapsedRef.current += dt;
             if (mp.active) mp.beforeStep();
@@ -625,8 +627,18 @@ export function GameCanvas({
                 spawnCrash(fxRef.current, mission, result.aircraft);
                 flightAudio.playExplosion(!!fxRef.current.crash?.inWater);
               } else {
+                if (result.failKind === 'predator') flightAudio.playPounce();
                 flightAudio.playFailTone();
               }
+            }
+
+            if (result.predatorChaseStarted) {
+              flightAudio.playPredatorGrowl(result.predatorChaseStarted);
+              syncRescueHud();
+            }
+            if (result.predatorScared) {
+              flightAudio.playPredatorScare();
+              syncRescueHud();
             }
 
             if (result.lightningHit) {

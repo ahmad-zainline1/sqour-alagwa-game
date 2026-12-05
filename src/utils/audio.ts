@@ -643,6 +643,113 @@ class FlightAudioEngine {
     );
   }
 
+  /** A Predator starts its chase: a low growl (a roar for the lion, howls for wolves). */
+  public playPredatorGrowl(kind: 'lion' | 'wolves' | 'crocodile' | 'hyena'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (kind === 'wolves') {
+      // Two rising-then-falling howls
+      [0, 0.35].forEach((delay, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        const t = now + delay;
+        const base = i === 0 ? 420 : 520;
+        osc.frequency.setValueAtTime(base, t);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.6, t + 0.45);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.1, t + 1.2);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.05, t + 0.15);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 1.3);
+      });
+      return;
+    }
+    if (kind === 'hyena') {
+      // Short "laughing" yips
+      for (let i = 0; i < 5; i++) {
+        this.playTone(ctx, 700 + (i % 2) * 180, now + i * 0.11, 0.09, 0.045, 'sawtooth');
+      }
+      return;
+    }
+    // Lion roar / crocodile hiss-growl: a rumbling sawtooth through a lowpass, with noise
+    const lion = kind === 'lion';
+    const dur = lion ? 1.3 : 0.9;
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(lion ? 95 : 70, now);
+    osc.frequency.linearRampToValueAtTime(lion ? 140 : 80, now + dur * 0.35);
+    osc.frequency.linearRampToValueAtTime(lion ? 75 : 60, now + dur);
+    lfo.frequency.value = lion ? 22 : 30;
+    lfoGain.gain.value = lion ? 18 : 10;
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(lion ? 900 : 500, now);
+    filter.frequency.linearRampToValueAtTime(300, now + dur);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(lion ? 0.11 : 0.07, now + 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + dur + 0.05);
+    lfo.stop(now + dur + 0.05);
+    this.playNoiseBurst(ctx, now, dur * 0.8, lion ? 0.03 : 0.04, 'bandpass', lion ? 380 : 2600, 1.1);
+  }
+
+  /** A low pass scares a Predator off: a startled yelp and scattering feet. */
+  public playPredatorScare(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(900, now);
+    osc.frequency.exponentialRampToValueAtTime(380, now + 0.25);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.06, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.3);
+    for (let i = 0; i < 6; i++) {
+      this.playNoiseBurst(ctx, now + 0.12 + i * 0.07, 0.05, 0.03, 'bandpass', 700 + i * 60, 2);
+    }
+  }
+
+  /** The Predator reaches the Survivors: a soft cartoon thud and a dust whoosh. */
+  public playPounce(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(45, now + 0.35);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.14, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.45);
+    this.playNoiseBurst(ctx, now, 0.6, 0.05, 'lowpass', 1200, 0.8, 300);
+  }
+
   /** Match countdown: 600 Hz tick, or a longer 900 Hz beep on «انطلق!». */
   public playCountdownBeep(final: boolean): void {
     const ctx = this.ensureContext();

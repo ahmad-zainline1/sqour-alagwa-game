@@ -6,6 +6,7 @@ import {
   StormCell,
 } from '../types/game';
 import { getStripAt } from './terrain';
+import { createPredatorStates, getPredatorHud, PredatorHudInfo } from './predators';
 
 /* Shared rescue/weather rules used by physics, renderer and HUD. */
 
@@ -30,6 +31,7 @@ export interface RescueHudInfo {
   deadlineLeft: number | null; // seconds, null when the Stage has no Rescue Deadline
   engineOut: boolean; // true right after a Lightning Strike (HUD flickers)
   lightningHits: number;
+  predator: PredatorHudInfo | null; // the most urgent Predator chase, if any
 }
 
 export interface GuideTarget {
@@ -62,6 +64,7 @@ export function createRuntime(mission: MissionConfig, saved?: SavedRuntime | nul
     turbVy: 0,
     turbTimer: 0,
     shake: 0,
+    predators: createPredatorStates(mission, saved?.boarded ?? {}),
   };
 }
 
@@ -188,6 +191,7 @@ export function getRescueHudInfo(
     deadlineLeft: mission.rescueDeadline != null ? Math.max(0, mission.rescueDeadline - elapsedTime) : null,
     engineOut: rt.engineOutTimer > 0,
     lightningHits: rt.lightningHits,
+    predator: getPredatorHud(mission, rt),
   };
 }
 

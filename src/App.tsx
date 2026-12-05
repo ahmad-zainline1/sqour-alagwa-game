@@ -120,13 +120,17 @@ export default function App() {
         : applyUpgradesToMission(getMissionById(activeMissionId), saveData.upgrades),
     [activeMissionId, saveData.upgrades]
   );
+  // Predators are single-player only, so a two-player game never carries them
   const matchMission = useMemo(
     () =>
       matchConfig
-        ? applyUpgradesToMission(
-            getMissionById(matchConfig.stageId),
-            matchConfig.mode === 'race' ? STOCK_UPGRADES : saveData.upgrades
-          )
+        ? {
+            ...applyUpgradesToMission(
+              getMissionById(matchConfig.stageId),
+              matchConfig.mode === 'race' ? STOCK_UPGRADES : saveData.upgrades
+            ),
+            predators: undefined,
+          }
         : null,
     [matchConfig, saveData.upgrades]
   );

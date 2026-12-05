@@ -62,6 +62,35 @@ export interface StormCell {
   lightning: boolean;
 }
 
+/** Predator kinds differ only in look and speed. */
+export type PredatorKind = 'lion' | 'wolves' | 'crocodile' | 'hyena';
+
+/** A Predator that closes in on the Survivors at one Rescue Site. */
+export interface PredatorConfig {
+  id: string;
+  siteId: string; // the rescue objective it hunts
+  kind: PredatorKind;
+  startX: number; // world x where it waits before the chase
+  speed: number; // world units per second while chasing
+}
+
+export type PredatorStatus = 'waiting' | 'chasing' | 'scared' | 'caught' | 'gaveUp';
+
+export interface PredatorState {
+  id: string;
+  siteId: string;
+  kind: PredatorKind;
+  startX: number;
+  speed: number;
+  x: number;
+  facing: 1 | -1;
+  status: PredatorStatus;
+  scaredUntil: number; // runtime clock
+  scareCooldownUntil: number; // runtime clock
+  chaseDistance: number; // distance to the Survivors when the chase began (HUD bar)
+  catchAnim: number; // seconds since the pounce, advanced every frame (visual only)
+}
+
 export interface RunwayConfig {
   xStart: number;
   xEnd: number;
@@ -116,6 +145,7 @@ export interface MissionConfig {
   capacity?: number; // Survivors the plane can carry at once
   rescueDeadline?: number; // seconds
   scenery?: 'city' | 'canyon';
+  predators?: PredatorConfig[]; // Predator stages (single-player only)
   sky: SkyPalette;
   hasDropAction: boolean;
   coins?: CoinPickup[]; // Coin Pickups along the route
@@ -187,6 +217,7 @@ export interface MissionRuntime {
   turbVy: number;
   turbTimer: number;
   shake: number;
+  predators: PredatorState[];
 }
 
 export interface SavedRuntime {

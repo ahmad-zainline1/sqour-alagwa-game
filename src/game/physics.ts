@@ -8,6 +8,7 @@ import {
   MissionObjective,
   MissionRuntime,
   Particle,
+  PredatorKind,
 } from '../types/game';
 import {
   BOARD_TIME,
@@ -24,6 +25,7 @@ import {
   UNLOAD_TIME,
 } from './runtime';
 import { getStripAt, getTerrainHeight } from './terrain';
+import { getCatchReason, getChaseStartNotice, getScareNotice, stepPredators } from './predators';
 
 const WORLD_SPEED_FACTOR = 0.65; // Converts km/h to world meters/sec
 const MAX_PITCH = 0.72; // ~41 deg
@@ -54,7 +56,7 @@ export function createInitialAircraft(mission: MissionConfig): AircraftState {
 }
 
 /** Why an attempt failed: a physical crash, or a rule such as the Rescue Deadline running out. */
-export type FailKind = 'crash' | 'deadline';
+export type FailKind = 'crash' | 'deadline' | 'predator';
 
 export interface PhysicsStepResult {
   aircraft: AircraftState;
@@ -70,6 +72,10 @@ export interface PhysicsStepResult {
   noticeText: string | null;
   lightningHit: boolean;
   rescueUpdated: boolean;
+  /** A Predator started chasing this step (its kind), for the growl. */
+  predatorChaseStarted: PredatorKind | null;
+  /** A low pass scared a Predator off this step. */
+  predatorScared: boolean;
 }
 
 export function isOnRunway(
@@ -167,6 +173,9 @@ export function stepFlightPhysics(
   let justTouchedDown = false;
   let justLifted = false;
   let deadlineFailed = false;
+  let predatorFailed = false;
+  let predatorChaseStarted: PredatorKind | null = null;
+  let predatorScared = false;
   let noticeText: string | null = null;
   let lightningHit = false;
   let rescueUpdated = false;
@@ -641,6 +650,23 @@ export function stepFlightPhysics(
     rt.unloadTimer = 0;
   }
 
+  // 9b2. Predators close in on Survivors still waiting at their Rescue Site
+  if (!crashReason && rt.predators.length > 0) {
+    const pe = stepPredators(mission, rt, plane, completedIds, dt);
+    if (pe.started) {
+      predatorChaseStarted = pe.started.kind;
+      noticeText = getChaseStartNotice(mission, pe.started);
+    }
+    if (pe.scared) {
+      predatorScared = true;
+      noticeText = getScareNotice(pe.scared);
+    }
+    if (pe.caught) {
+      crashReason = getCatchReason(mission, pe.caught);
+      predatorFailed = true;
+    }
+  }
+
   // 9c. Rescue Deadline
   if (
     !crashReason &&
@@ -685,7 +711,13 @@ export function stepFlightPhysics(
     aircraft: plane,
     phase,
     crashReason,
-    failKind: crashReason ? (deadlineFailed ? 'deadline' : 'crash') : null,
+    failKind: crashReason
+      ? predatorFailed
+        ? 'predator'
+        : deadlineFailed
+          ? 'deadline'
+          : 'crash'
+      : null,
     victoryReport,
     newlyCompletedObjectiveIds,
     justTouchedDown,
@@ -693,5 +725,7 @@ export function stepFlightPhysics(
     noticeText,
     lightningHit,
     rescueUpdated,
+    predatorChaseStarted,
+    predatorScared,
   };
 }

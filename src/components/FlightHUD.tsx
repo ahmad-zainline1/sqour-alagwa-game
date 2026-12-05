@@ -476,6 +476,20 @@ export function FlightHUD({
           </div>
         )}
 
+        {rescue.predator &&
+          (rescue.predator.scared ? (
+            <div className="rounded-lg border border-emerald-500/70 bg-emerald-950/90 px-4 py-1.5 text-xs font-bold text-emerald-100 backdrop-blur-md">
+              🐾 {rescue.predator.label}
+            </div>
+          ) : (
+            <HudProgress
+              label={`🐾 ${rescue.predator.label}`}
+              progress={rescue.predator.progress}
+              colorClass={rescue.predator.progress > 0.7 ? 'bg-red-500 animate-pulse' : 'bg-red-400'}
+              borderClass="border-red-500/70"
+            />
+          ))}
+
         {rescue.boardProgress >= 0 && (
           <HudProgress
             label="جارٍ صعود الناجين…"

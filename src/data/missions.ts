@@ -1,6 +1,7 @@
 import { MissionConfig } from '../types/game';
 import { getTerrainHeight } from '../game/terrain';
 import { EXTRA_MISSIONS } from './stages';
+import { SAVANNA_MISSIONS } from './savanna';
 import { withCoinPickups } from '../game/coins';
 
 export { getTerrainHeight };
@@ -399,7 +400,7 @@ const CORE_MISSIONS: MissionConfig[] = [
 ];
 
 // Every Stage gets Coin Pickups (generated unless the Stage places its own)
-export const MISSIONS: MissionConfig[] = [...CORE_MISSIONS, ...EXTRA_MISSIONS].map(withCoinPickups);
+export const MISSIONS: MissionConfig[] = [...CORE_MISSIONS, ...EXTRA_MISSIONS, ...SAVANNA_MISSIONS].map(withCoinPickups);
 
 export function getMissionById(id: number): MissionConfig {
   return MISSIONS.find((m) => m.id === id) ?? MISSIONS[0];

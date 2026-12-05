@@ -1,3 +1,5 @@
+import { drawPredators } from './predatorRender';
+import { isSiteCaught } from './predators';
 import {
   AircraftState,
   DroppedPayload,
@@ -394,7 +396,7 @@ export function renderFlightScene(
         toScreenY(obj.y),
         zoom,
         done,
-        getSiteRemaining(obj, runtime),
+        isSiteCaught(runtime, obj.id) ? 0 : getSiteRemaining(obj, runtime),
         timeSec,
         mission.nightMode
       );
@@ -417,6 +419,11 @@ export function renderFlightScene(
     } else if (obj.type === 'raft') {
       drawRaftObjective(ctx, sx, sy, obj.radius * zoom, zoom, done, obj.survivors ?? 2, timeSec);
     }
+  }
+
+  // 9a. Predators (Savanna Stages)
+  if (runtime.predators.length > 0) {
+    drawPredators(ctx, mission, runtime, toScreenX, toScreenY, zoom, timeSec, width);
   }
 
   // 9b. Rain splashes on the ground, water and runways
