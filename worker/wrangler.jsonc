@@ -9,7 +9,7 @@
     {
       "binding": "DB",
       "database_name": "sqour-stats",
-      "database_id": "REPLACE_WITH_D1_ID",
+      "database_id": "bdfe62c5-d84d-4ad5-a37a-692ee54f4b77",
       "migrations_dir": "migrations"
     }
   ],
