@@ -112,7 +112,7 @@ export function FlightModals({
                 className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-4 text-xs font-bold text-slate-200 hover:bg-slate-700"
               >
                 <Home className="h-4 w-4" />
-                <span>قائمة المراحل</span>
+                <span>خريطة العالم</span>
               </button>
             </div>
           </div>
@@ -168,7 +168,7 @@ export function FlightModals({
               className="flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-5 text-xs font-bold text-slate-200 hover:bg-slate-700"
             >
               <Home className="h-4 w-4" />
-              <span>العودة لقائمة المراحل</span>
+              <span>العودة إلى خريطة العالم</span>
             </button>
           </div>
         </div>
@@ -218,7 +218,7 @@ export function FlightModals({
               className="flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-5 text-xs font-bold text-slate-200 hover:bg-slate-700"
             >
               <Home className="h-4 w-4" />
-              <span>قائمة المراحل</span>
+              <span>خريطة العالم</span>
             </button>
           </div>
         </div>
