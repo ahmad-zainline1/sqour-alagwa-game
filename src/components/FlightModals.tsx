@@ -16,6 +16,7 @@ import {
   MissionConfig,
   SavedCheckpoint,
 } from '../types/game';
+import { StageRatingPrompt } from './FeedbackModal';
 
 interface FlightModalsProps {
   screen: GameScreen;
@@ -335,6 +336,8 @@ export function FlightModals({
               </div>
             </div>
           )}
+
+          <StageRatingPrompt stageId={mission.id} />
 
           <p className="mt-3 text-center text-xs text-slate-400">
             {hasNextMission

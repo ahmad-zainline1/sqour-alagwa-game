@@ -4,6 +4,8 @@ import {
   stepFlightPhysics,
 } from '../game/physics';
 import { renderFlightScene } from '../game/renderer';
+import { track } from '../utils/analytics';
+import { rememberLastStage } from '../utils/feedback';
 import {
   createEffects,
   resetEffects,
@@ -278,6 +280,10 @@ export function GameCanvas({
     };
     syncRescueHud();
     resetCoins(initialCheckpoint?.collectedCoinIds);
+    if (!multiplayer) {
+      track('stage_start', mission.id, { fromCheckpoint: !!initialCheckpoint });
+      rememberLastStage(mission.id);
+    }
     const initAttempts = initialCheckpoint?.attemptsLeft ?? mission.maxAttempts;
     attemptsLeftRef.current = initAttempts;
     setAttemptsLeft(initAttempts);
@@ -394,9 +400,10 @@ export function GameCanvas({
     setCrashReason(null);
     clearEffects();
     resetCoins();
+    if (!isMultiplayer) track('stage_start', mission.id, { fromCheckpoint: false });
     syncRescueHud();
     syncScreen('PLAYING');
-  }, [mission, syncScreen, syncRescueHud, clearEffects, resetCoins]);
+  }, [mission, syncScreen, syncRescueHud, clearEffects, resetCoins, isMultiplayer]);
 
   const handleRestartMissionFresh = useCallback(() => {
     attemptsLeftRef.current = mission.maxAttempts;
@@ -425,9 +432,16 @@ export function GameCanvas({
     setCrashReason(null);
     clearEffects();
     resetCoins(checkpointForThisMission.collectedCoinIds);
+    track('stage_start', mission.id, { fromCheckpoint: true });
     syncRescueHud();
     syncScreen('PLAYING');
   }, [checkpointForThisMission, mission, syncScreen, syncRescueHud, clearEffects, resetCoins]);
+
+  // Leaving from the pause menu abandons the attempt (wins and fails are already counted)
+  const handleLeaveStage = useCallback(() => {
+    if (screenRef.current === 'PAUSED') track('stage_quit', mission.id, { timeSec: Math.round(elapsedRef.current) });
+    onBackToMenu();
+  }, [mission.id, onBackToMenu]);
 
   // Keyboard Controls (PC Support)
   useEffect(() => {
@@ -682,6 +696,7 @@ export function GameCanvas({
               const remaining = Math.max(0, attemptsLeftRef.current - 1);
               attemptsLeftRef.current = remaining;
               setAttemptsLeft(remaining);
+              if (!mp.active) track('stage_fail', mission.id, { failKind: result.failKind ?? 'crash', attemptsLeft: remaining });
               setCrashReason(result.crashReason);
               setHudAircraft({ ...result.aircraft });
               resetControlInputs();
@@ -697,6 +712,7 @@ export function GameCanvas({
               setPhase('LANDED');
               setHudAircraft({ ...result.aircraft });
               setVictoryReport(result.victoryReport);
+              if (!mp.active) track('stage_win', mission.id, { stars: result.victoryReport.stars, score: result.victoryReport.score, attemptsUsed: result.victoryReport.attemptsUsed, timeSec: result.victoryReport.elapsedTime });
               if (coinsEnabled) {
                 const award = computeCoinAward(
                   mission,
@@ -927,7 +943,7 @@ export function GameCanvas({
         onRestartMissionFresh={handleRestartMissionFresh}
         onRestoreCheckpoint={handleRestoreCheckpoint}
         onNextMission={onNextMission}
-        onBackToMenu={onBackToMenu}
+        onBackToMenu={handleLeaveStage}
       />
       )}
     </div>
