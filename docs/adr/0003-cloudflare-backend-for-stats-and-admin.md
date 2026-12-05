@@ -14,3 +14,4 @@ Admins are recognised by GitHub identity, not by a shared secret. On the hidden 
 
 - The game now depends on a Cloudflare account. If the Worker is down, statistics are delayed and gifts arrive late, but play is unaffected.
 - Statistics are anonymous: a random per-device Player id, with no IP addresses and no emails. Players register with a Pilot Name, never a real name, because the players are mostly children.
+- Registration and Pilot Code restores are limited to 3 per minute per network, using Cloudflare's rate limiter. A daily cap was turned down because the limiter only counts over 10 or 60 seconds, and a longer window would mean storing a hash of the IP. Farming the Registration Reward only adds Coins in that Player's own browser, where they could already be edited.
