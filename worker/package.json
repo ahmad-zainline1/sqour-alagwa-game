@@ -1,0 +1,18 @@
+{
+  "name": "sqour-api",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "types": "wrangler types",
+    "typecheck": "wrangler types >/dev/null && tsc --noEmit",
+    "db:migrate:local": "wrangler d1 migrations apply sqour-stats --local",
+    "smoke": "bash scripts/smoke.sh"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "wrangler": "^4.171.0"
+  }
+}

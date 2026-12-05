@@ -1,0 +1,33 @@
+{
+  // Stats, Feedback and admin API for صقور الأجواء (docs/adr/0003)
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sqour-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sqour-stats",
+      "database_id": "REPLACE_WITH_D1_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ratelimits": [
+    {
+      // Pilot registrations per network; the IP is only the limiter key and is never stored
+      "name": "REGISTER_LIMITER",
+      "namespace_id": "4101",
+      "simple": { "limit": 3, "period": 60 }
+    }
+  ],
+  "triggers": {
+    // Daily at 03:10 UTC: roll raw events up into daily_stats, then drop events older than 90 days
+    "crons": ["10 3 * * *"]
+  },
+  "vars": {
+    // GitHub logins allowed into the Admin Dashboard (comma-separated, case-insensitive)
+    "ADMIN_GITHUB_LOGINS": "ahmad-zainline1",
+    "ALLOWED_ORIGINS": "https://ahmad-zainline1.github.io,http://localhost:3000,http://localhost:4173"
+  }
+}
