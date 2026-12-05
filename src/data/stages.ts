@@ -1,7 +1,7 @@
 import { finalizeMissionTerrain } from '../game/terrain';
 import { MissionConfig, SkyPalette } from '../types/game';
 
-/* Stages 7–30: chapters Rescue, Storms, World Tour and The Elite. */
+/* Stages 7–30: Regions الأرخبيل, وادي العواصف, أطراف العالم and قمة الصقور. */
 
 const SKY = {
   valley: {
@@ -126,7 +126,7 @@ function tower(x: number, width: number, top: number, base: number) {
 }
 
 export const EXTRA_MISSIONS: MissionConfig[] = [
-  /* ───────────── Chapter 2: الإنقاذ ───────────── */
+  /* ───────────── Region 2: الأرخبيل ───────────── */
   stage({
     id: 7,
     title: 'أول إنقاذ',
@@ -309,7 +309,7 @@ export const EXTRA_MISSIONS: MissionConfig[] = [
     sky: SKY.night,
   }),
 
-  /* ───────────── Chapter 3: العواصف ───────────── */
+  /* ───────────── Region 3: وادي العواصف ───────────── */
   stage({
     id: 13,
     title: 'أول قطرات المطر',
@@ -516,7 +516,7 @@ export const EXTRA_MISSIONS: MissionConfig[] = [
     sky: SKY.stormDay,
   }),
 
-  /* ───────────── Chapter 4: جولة حول العالم ───────────── */
+  /* ───────────── Region 4: أطراف العالم ───────────── */
   stage({
     id: 19,
     title: 'القطب الشمالي',
@@ -733,7 +733,7 @@ export const EXTRA_MISSIONS: MissionConfig[] = [
     sky: SKY.tropics,
   }),
 
-  /* ───────────── Chapter 5: النخبة ───────────── */
+  /* ───────────── Region 5: قمة الصقور ───────────── */
   stage({
     id: 25,
     title: 'الحاملة الليلية الماطرة',

@@ -337,7 +337,9 @@ export function FlightModals({
           )}
 
           <p className="mt-3 text-center text-xs text-slate-400">
-            تم حفظ تقدمك وفتح المرحلة التالية تلقائياً في المتصفح.
+            {hasNextMission
+              ? 'تم حفظ تقدمك وفتح المرحلة التالية تلقائياً في المتصفح.'
+              : 'أنهيت آخر مراحل هذه المنطقة! عُد إلى الخريطة لترى ما فُتح.'}
           </p>
 
           <div className="mt-5 flex flex-col gap-2.5">
@@ -348,6 +350,16 @@ export function FlightModals({
                 className="flex h-12 items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
               >
                 <span>الانتقال للمرحلة التالية</span>
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            )}
+            {!hasNextMission && (
+              <button
+                type="button"
+                onClick={onNextMission}
+                className="flex h-12 items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+              >
+                <span>العودة إلى خريطة العالم</span>
                 <ChevronLeft className="h-4 w-4" />
               </button>
             )}
@@ -367,7 +379,7 @@ export function FlightModals({
                 className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-4 text-xs font-bold text-slate-200 hover:bg-slate-700"
               >
                 <Home className="h-4 w-4" />
-                <span>قائمة المراحل</span>
+                <span>خريطة العالم</span>
               </button>
             </div>
           </div>

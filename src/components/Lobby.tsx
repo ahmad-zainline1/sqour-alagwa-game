@@ -16,7 +16,7 @@ import {
   Users,
   WifiOff,
 } from 'lucide-react';
-import { CHAPTERS } from '../data/chapters';
+import { getRegionForStage, getSuggestedStageId, isStageUnlocked, REGIONS } from '../data/regions';
 import { DIFFICULTY_LABELS, getMissionById, MISSIONS } from '../data/missions';
 import {
   buildInviteLink,
@@ -91,7 +91,7 @@ export function Lobby({ saveData, initialRoomCode, existingSession, lastMatch, o
   const [roomFull, setRoomFull] = useState(false);
   const [peerName, setPeerName] = useState<string>(existingSession?.getPeerName() ?? '');
   const [stageId, setStageId] = useState<number>(
-    () => lastMatch?.stageId ?? Math.min(saveData.unlockedMissionId, MISSIONS.length)
+    () => lastMatch?.stageId ?? getSuggestedStageId(saveData.records, (r) => r.twoPlayer)
   );
   const [mode, setMode] = useState<MatchMode>(lastMatch?.mode ?? 'team');
   const [myReady, setMyReady] = useState(false);
@@ -264,8 +264,12 @@ export function Lobby({ saveData, initialRoomCode, existingSession, lastMatch, o
   };
 
   const unlockedStages = useMemo(
-    () => MISSIONS.filter((m) => m.id <= saveData.unlockedMissionId),
-    [saveData.unlockedMissionId]
+    // The Host may pick any unlocked Stage in a Region that allows two players (ADR 0002)
+    () =>
+      MISSIONS.filter(
+        (m) => isStageUnlocked(saveData.records, m.id) && getRegionForStage(m.id)?.twoPlayer
+      ),
+    [saveData.records]
   );
   const selectedMission = getMissionById(stageId);
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
@@ -481,13 +485,13 @@ export function Lobby({ saveData, initialRoomCode, existingSession, lastMatch, o
                   onChange={(e) => setStageId(Number(e.target.value))}
                   className="mt-2 w-full rounded-xl border border-slate-700 bg-[#0B1320] px-3 py-2.5 text-sm text-white focus:border-amber-500 focus:outline-none"
                 >
-                  {CHAPTERS.map((ch) => {
+                  {REGIONS.map((region) => {
                     const stages = unlockedStages.filter(
-                      (m) => m.id >= ch.firstStageId && m.id <= ch.lastStageId
+                      (m) => m.id >= region.firstStageId && m.id <= region.lastStageId
                     );
                     if (stages.length === 0) return null;
                     return (
-                      <optgroup key={ch.id} label={`الفصل ${ch.id}: ${ch.title}`}>
+                      <optgroup key={region.id} label={`منطقة ${region.title}`}>
                         {stages.map((m) => (
                           <option key={m.id} value={m.id}>
                             {m.id}. {m.title} — {DIFFICULTY_LABELS[m.difficulty]}

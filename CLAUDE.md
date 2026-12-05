@@ -8,10 +8,10 @@ Browser flight game in Arabic: takeoff/landing challenges and missions with save
 ## Layout
 
 - `src/App.tsx`: switches between the menu, the two-player lobby and a mission, and holds save state and the multiplayer session
-- `src/components/`: `MainMenu`, `Lobby`, `GameCanvas`, `FlightHUD`, `FlightControls`, `FlightModals`, `MultiplayerOverlays`
+- `src/components/`: `MainMenu`, `WorldMap`, `Lobby`, `GameCanvas`, `FlightHUD`, `FlightControls`, `FlightModals`, `MultiplayerOverlays`
 - `src/game/`: `physics.ts` (flight simulation), `renderer.ts` (canvas drawing), `terrain.ts` (terrain and landing strips), `runtime.ts` (rescue and weather rules shared by physics, renderer and HUD), `useMultiplayerMatch.ts` (Team and Race rules)
 - `src/net/`: `types.ts` (the two-player message protocol), `session.ts` (PeerJS rooms), `interpolation.ts` (smoothing the other player's plane)
-- `src/data/missions.ts`: stages 1–6 and the full `MISSIONS` list. `src/data/stages.ts`: stages 7–30. `src/data/chapters.ts`: chapters
+- `src/data/missions.ts`: stages 1–6 and the full `MISSIONS` list. `src/data/stages.ts`: stages 7–30. `src/data/regions.ts`: the six Regions, their World Map placement and the unlock rule (ADR 0002)
 - `CONTEXT.md`: the game's glossary (Stage, Objective, Survivor, Storm Cell, Team, Race…). `docs/adr/`: decisions
 - `src/utils/storage.ts`: localStorage saves and checkpoints. `src/utils/audio.ts`: sound
 - `src/types/game.ts`: shared types

@@ -2,42 +2,24 @@ import { useState } from 'react';
 import {
   BookmarkCheck,
   Check,
-  CloudLightning,
+  Coins,
   Copy,
   Download,
-  Lock,
   PlaneTakeoff,
   RotateCcw,
-  Star,
-  Timer,
   Trash2,
   Users,
+  Warehouse,
   X,
 } from 'lucide-react';
-import { CHAPTERS } from '../data/chapters';
-import { DIFFICULTY_LABELS, getMissionById, MISSIONS } from '../data/missions';
-import { Difficulty, MissionConfig, PlayerSaveData } from '../types/game';
+import { getMissionById, MISSIONS } from '../data/missions';
+import { getSuggestedStageId, isRegionAvailable, REGIONS } from '../data/regions';
+import { PlayerSaveData } from '../types/game';
 import { exportSaveCode, importSaveCode } from '../utils/storage';
 import hangarBackdropUrl from '../assets/images/hangar_sky_backdrop_1796131643419.jpg';
+import { WorldMap } from './WorldMap';
 
 const BACKDROP_URL = hangarBackdropUrl;
-
-const DIFFICULTY_COLORS: Record<Difficulty, string> = {
-  easy: 'text-emerald-400',
-  medium: 'text-amber-400',
-  hard: 'text-red-400',
-  expert: 'text-fuchsia-400',
-};
-
-function getSurvivorCount(mission: MissionConfig): number {
-  return mission.objectives
-    .filter((o) => o.type === 'rescue' || o.type === 'raft')
-    .reduce((sum, o) => sum + (o.survivors ?? 0), 0);
-}
-
-function hasWeather(mission: MissionConfig): boolean {
-  return (mission.stormCells?.length ?? 0) > 0 || (mission.rain ?? 0) > 0;
-}
 
 interface MainMenuProps {
   saveData: PlayerSaveData;
@@ -47,6 +29,12 @@ interface MainMenuProps {
   onImportSave: (data: PlayerSaveData) => void;
   onResetAll: () => void;
   onOpenMultiplayer: () => void;
+  /** Regions just opened by a win, announced on the World Map. */
+  newRegionIds?: number[];
+  onDismissNewRegions?: () => void;
+  /** Region the World Map zooms to on arrival (e.g. the one just played). */
+  mapFocusRegionId?: number | null;
+  /** Coin balance; shown with a Hangar button when onOpenHangar is given. */
   coins?: number;
   onOpenHangar?: () => void;
 }
@@ -59,27 +47,17 @@ export function MainMenu({
   onImportSave,
   onResetAll,
   onOpenMultiplayer,
+  newRegionIds,
+  onDismissNewRegions,
+  mapFocusRegionId = null,
   coins,
   onOpenHangar,
 }: MainMenuProps) {
-  const [filter, setFilter] = useState<'all' | Difficulty>('all');
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-
-  const chapterGroups = CHAPTERS.map((chapter) => {
-    const stages = MISSIONS.filter(
-      (m) => m.id >= chapter.firstStageId && m.id <= chapter.lastStageId
-    );
-    return {
-      chapter,
-      stages,
-      visible: filter === 'all' ? stages : stages.filter((m) => m.difficulty === filter),
-      completed: stages.filter((m) => saveData.records[m.id]?.completed).length,
-    };
-  }).filter((g) => g.visible.length > 0);
 
   const completedCount = Object.values(saveData.records).filter(
     (r) => r.completed
@@ -88,6 +66,8 @@ export function MainMenu({
     (sum, r) => sum + (r.bestStars ?? 0),
     0
   );
+
+  const regionCount = REGIONS.filter(isRegionAvailable).length;
 
   const savedMission = saveData.checkpoint
     ? getMissionById(saveData.checkpoint.missionId)
@@ -151,7 +131,7 @@ export function MainMenu({
               href="#missions"
               className="transition-colors hover:text-white whitespace-nowrap shrink-0"
             >
-              المراحل
+              الخريطة
             </a>
             <a
               href="#controls-guide"
@@ -177,13 +157,24 @@ export function MainMenu({
             <button
               type="button"
               onClick={onOpenHangar}
-              aria-label={`الحظيرة: ${coins ?? 0} عملة`}
-              className="flex items-center gap-2 rounded-xl border border-yellow-400/60 bg-yellow-400/10 px-3 py-2.5 text-xs font-extrabold text-yellow-200 transition-colors hover:bg-yellow-400/20 sm:px-4 sm:text-sm whitespace-nowrap shrink-0"
+              aria-label={`الحظيرة، رصيدك ${coins ?? 0} عملة`}
+              className="flex items-center gap-2 rounded-xl border border-slate-600 bg-[#141F32]/90 px-3 py-2.5 text-xs font-extrabold text-slate-100 transition-colors hover:border-amber-400 sm:px-4 sm:text-sm whitespace-nowrap shrink-0"
             >
-              <span aria-hidden="true">🪙</span>
-              <span className="cockpit-num">{coins ?? 0}</span>
-              <span className="hidden sm:inline">· الحظيرة</span>
+              <Warehouse className="h-4 w-4 text-amber-400" />
+              <span className="hidden sm:inline">الحظيرة</span>
+              {coins !== undefined && (
+                <span className="flex items-center gap-1 text-amber-300">
+                  <Coins className="h-3.5 w-3.5" />
+                  <span className="cockpit-num">{coins.toLocaleString('en-US')}</span>
+                </span>
+              )}
             </button>
+          )}
+          {!onOpenHangar && coins !== undefined && (
+            <span className="flex items-center gap-1 rounded-xl border border-slate-700 bg-[#141F32]/90 px-3 py-2.5 text-xs font-extrabold text-amber-300 sm:text-sm">
+              <Coins className="h-3.5 w-3.5" />
+              <span className="cockpit-num">{coins.toLocaleString('en-US')}</span>
+            </span>
           )}
           <button
             type="button"
@@ -199,7 +190,7 @@ export function MainMenu({
             onClick={() =>
               saveData.checkpoint
                 ? onResumeCheckpoint()
-                : onStartMission(saveData.unlockedMissionId)
+                : onStartMission(getSuggestedStageId(saveData.records))
             }
             className="flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 transition-colors hover:bg-amber-400 sm:text-sm whitespace-nowrap shrink-0"
           >
@@ -219,7 +210,7 @@ export function MainMenu({
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
               تحكم كامل بالاتجاه والسرعة ومؤشر الحركة المباشر على الكمبيوتر والتابلت.
-              تحدَّ الرياح والعواصف وأنقذ الناجين عبر {MISSIONS.length} مرحلة في {CHAPTERS.length} فصول متدرجة الصعوبة مع حفظ تلقائي وفوري لتقدمك.
+              تحدَّ الرياح والعواصف وأنقذ الناجين عبر {MISSIONS.length} مرحلة في {regionCount} مناطق متدرجة الصعوبة مع حفظ تلقائي وفوري لتقدمك.
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-400 sm:text-sm">
               <span>
@@ -322,181 +313,21 @@ export function MainMenu({
           </section>
         )}
 
-        {/* Missions Section Header + Interactive Difficulty Filter Tabs */}
+        {/* World Map: Regions and their Stages */}
         <section id="missions" className="scroll-mt-6">
-          <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <h2 className="text-xl font-extrabold text-white">
-              خريطة المهام والمراحل
-            </h2>
-
-            <div
-              role="tablist"
-              aria-label="تصفية حسب الصعوبة"
-              className="flex items-center gap-1 rounded-xl border border-slate-800 bg-[#141F32] p-1"
-            >
-              {(
-                [
-                  ['all', 'الكل'],
-                  ['easy', 'سهل'],
-                  ['medium', 'متوسط'],
-                  ['hard', 'صعب'],
-                  ['expert', 'خبير'],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={filter === key}
-                  onClick={() => setFilter(key)}
-                  className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
-                    filter === key
-                      ? 'bg-amber-500 text-slate-950'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+          <div className="mb-4">
+            <h2 className="text-xl font-extrabold text-white">خريطة العالم</h2>
+            <p className="mt-1 text-sm text-slate-400">
+              اختر منطقة على الخريطة ثم مرحلة منها. إنهاء منطقة يفتح المنطقة التالية على مسار الطيران.
+            </p>
           </div>
-
-          <div className="flex flex-col gap-9">
-            {chapterGroups.map(({ chapter, stages, visible, completed }) => (
-              <div key={chapter.id}>
-                <div className="mb-4 flex flex-col justify-between gap-1 border-b border-slate-800/80 pb-3 sm:flex-row sm:items-end">
-                  <div>
-                    <h3 className="text-lg font-extrabold text-white">
-                      الفصل {chapter.id}: {chapter.title}
-                    </h3>
-                    <p className="mt-0.5 text-xs text-slate-400">{chapter.subtitle}</p>
-                  </div>
-                  <span className="text-xs font-semibold text-slate-400 whitespace-nowrap">
-                    المكتملة:{' '}
-                    <strong className="cockpit-num text-white">
-                      {completed}/{stages.length}
-                    </strong>
-                  </span>
-                </div>
-
-                {/* 3-Column Mission Grid */}
-                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                  {visible.map((mission) => {
-                    const unlocked = mission.id <= saveData.unlockedMissionId;
-                    const record = saveData.records[mission.id];
-                    const diffColor = DIFFICULTY_COLORS[mission.difficulty];
-                    const survivors = getSurvivorCount(mission);
-                    const weather = hasWeather(mission);
-
-                    return (
-                      <article
-                        key={mission.id}
-                        className={`flex flex-col justify-between rounded-2xl border p-5 transition-colors ${
-                          unlocked
-                            ? 'border-slate-700/80 bg-[#141F32]/92 hover:border-slate-500'
-                            : 'border-slate-800/80 bg-[#101928]/70 opacity-75'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-                            <div className="flex items-center gap-2 text-slate-400">
-                              <span className={diffColor}>
-                                {DIFFICULTY_LABELS[mission.difficulty]}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span>{mission.objectives.length} أهداف</span>
-                              <span aria-hidden="true">·</span>
-                              <span>{mission.maxAttempts} محاولات</span>
-                            </div>
-
-                            <div className="flex items-center gap-0.5">
-                              {[1, 2, 3].map((s) => (
-                                <Star
-                                  key={s}
-                                  className={`h-3.5 w-3.5 ${
-                                    s <= (record?.bestStars ?? 0)
-                                      ? 'fill-amber-400 text-amber-400'
-                                      : 'text-slate-700'
-                                  }`}
-                                />
-                              ))}
-                            </div>
-                          </div>
-
-                          <h3 className="mt-2.5 text-lg font-extrabold text-white">
-                            {mission.id}. {mission.title}
-                          </h3>
-
-                          {(survivors > 0 || mission.rescueDeadline || weather) && (
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-                              {survivors > 0 && (
-                                <span className="flex items-center gap-1 rounded-md border border-orange-500/40 bg-orange-500/10 px-2 py-0.5 text-orange-300">
-                                  <Users className="h-3 w-3" />
-                                  <span>{survivors} ناجين</span>
-                                </span>
-                              )}
-                              {mission.rescueDeadline && (
-                                <span className="flex items-center gap-1 rounded-md border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-red-300">
-                                  <Timer className="h-3 w-3" />
-                                  <span>مهلة</span>
-                                </span>
-                              )}
-                              {weather && (
-                                <span className="flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-sky-300">
-                                  <CloudLightning className="h-3 w-3" />
-                                  <span>طقس عاصف</span>
-                                </span>
-                              )}
-                            </div>
-                          )}
-
-                          <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                            {mission.briefing}
-                          </p>
-                        </div>
-
-                        <div className="mt-5 flex items-center justify-between border-t border-slate-800 pt-4">
-                          <div className="text-xs text-slate-400">
-                            {record?.completed ? (
-                              <span>
-                                أفضل نتيجة:{' '}
-                                <strong className="cockpit-num text-slate-100">
-                                  {record.bestScore.toLocaleString('en-US')}
-                                </strong>
-                              </span>
-                            ) : (
-                              <span>
-                                حد الهبوط:{' '}
-                                <strong className="cockpit-num text-slate-200">
-                                  {mission.maxSafeLandingSpeed} كم/س
-                                </strong>
-                              </span>
-                            )}
-                          </div>
-
-                          {unlocked ? (
-                            <button
-                              type="button"
-                              onClick={() => onStartMission(mission.id)}
-                              className="flex h-10 items-center gap-1.5 rounded-xl bg-amber-500 px-4 text-xs font-extrabold text-slate-950 transition-colors hover:bg-amber-400 whitespace-nowrap shrink-0"
-                            >
-                              <PlaneTakeoff className="h-3.5 w-3.5" />
-                              <span>{record?.completed ? 'إعادة اللعب' : 'ابدأ المرحلة'}</span>
-                            </button>
-                          ) : (
-                            <span className="flex h-10 items-center gap-1.5 text-xs font-bold text-slate-500 whitespace-nowrap">
-                              <Lock className="h-3.5 w-3.5" />
-                              <span>أكمل المرحلة السابقة</span>
-                            </span>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
+          <WorldMap
+            records={saveData.records}
+            onStartStage={onStartMission}
+            newRegionIds={newRegionIds}
+            onDismissNewRegions={onDismissNewRegions}
+            initialFocusRegionId={mapFocusRegionId}
+          />
         </section>
 
         {/* Flight Rules & Controls Overview */}
