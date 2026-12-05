@@ -168,6 +168,15 @@ export function awardStageCoins(
   return next;
 }
 
+/** Adds a received Coin Gift's Coins (CONTEXT.md: Coin Gift). */
+export function addGiftCoins(current: PlayerSaveData, amount: number): PlayerSaveData {
+  const add = Math.max(0, Math.floor(Number.isFinite(amount) ? amount : 0));
+  if (add === 0) return current;
+  const next: PlayerSaveData = { ...current, coins: current.coins + add };
+  persistSaveData(next);
+  return next;
+}
+
 /** Buys the next level of an Upgrade; returns the save unchanged if it can't be bought. */
 export function purchaseUpgrade(current: PlayerSaveData, id: UpgradeId): PlayerSaveData {
   const price = getNextUpgradePrice(current.upgrades, id);

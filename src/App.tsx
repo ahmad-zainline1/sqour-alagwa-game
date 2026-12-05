@@ -3,6 +3,8 @@ import { GameCanvas } from './components/GameCanvas';
 import { Hangar } from './components/Hangar';
 import { Lobby } from './components/Lobby';
 import { MainMenu } from './components/MainMenu';
+import { GiftCard } from './components/GiftCard';
+import { PilotModal } from './components/PilotModal';
 import { normalizeRoomCode } from './net/session';
 import { MatchConfig, MultiplayerSession } from './net/types';
 import { getMissionById, MISSIONS } from './data/missions';
@@ -17,6 +19,7 @@ import {
 } from './types/game';
 import { applyUpgradesToMission, cheapestAffordableUpgrade, STOCK_UPGRADES } from './game/upgrades';
 import {
+  addGiftCoins,
   awardStageCoins,
   clearCheckpointData,
   loadSaveData,
@@ -26,6 +29,8 @@ import {
   saveCheckpointData,
 } from './utils/storage';
 import { track } from './utils/analytics';
+import { usePilotGifts } from './utils/usePilotGifts';
+import { isApiConfigured } from './net/api';
 import { getNextUpgradePrice } from './game/upgrades';
 
 type AppView = 'menu' | 'lobby' | 'match' | 'hangar';
@@ -63,6 +68,12 @@ export default function App() {
   // Read in handleVictory without making it change identity (GameCanvas restarts its loop when it does)
   const recordsRef = useRef(saveData.records);
   recordsRef.current = saveData.records;
+  const [pilotModalOpen, setPilotModalOpen] = useState(false);
+  // Coin Gifts are credited whatever the statistics opt-out says: receiving one is a deliberate act
+  const creditGift = useCallback((amount: number) => {
+    setSaveData((prev) => addGiftCoins(prev, amount));
+  }, []);
+  const { pilot, gifts, onRegistered, collect } = usePilotGifts(creditGift);
 
   const handleStartMission = useCallback((missionId: number) => {
     setLaunchCheckpoint(null);
@@ -273,6 +284,7 @@ export default function App() {
   }
 
   return (
+    <>
     <MainMenu
       saveData={saveData}
       onStartMission={handleStartMission}
@@ -286,6 +298,16 @@ export default function App() {
       newRegionIds={newRegionIds}
       onDismissNewRegions={() => setNewRegionIds([])}
       mapFocusRegionId={newRegionIds.length > 0 ? null : mapFocusRegionId}
+      pilotName={pilot?.pilotName ?? null}
+      onOpenPilot={isApiConfigured() ? () => setPilotModalOpen(true) : undefined}
     />
+    {pilotModalOpen && (
+      <PilotModal pilot={pilot} onClose={() => setPilotModalOpen(false)} onRegistered={onRegistered} />
+    )}
+    {/* Gifts wait for the menu so they never interrupt a flight */}
+    {gifts.length > 0 && !pilotModalOpen && (
+      <GiftCard gift={gifts[0]} remaining={gifts.length - 1} onCollect={collect} />
+    )}
+    </>
   );
 }

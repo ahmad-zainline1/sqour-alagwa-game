@@ -12,6 +12,8 @@ import {
   Users,
   Warehouse,
   X,
+  Gift,
+  Plane,
 } from 'lucide-react';
 import { getMissionById, MISSIONS } from '../data/missions';
 import { getSuggestedStageId, isRegionAvailable, REGIONS } from '../data/regions';
@@ -41,6 +43,10 @@ interface MainMenuProps {
   /** Coin balance; shown with a Hangar button when onOpenHangar is given. */
   coins?: number;
   onOpenHangar?: () => void;
+  /** This device's Registered Pilot's name, or null when unregistered. */
+  pilotName?: string | null;
+  /** Opens Pilot registration / the Pilot card; omitted when the API isn't configured. */
+  onOpenPilot?: () => void;
 }
 
 export function MainMenu({
@@ -56,6 +62,8 @@ export function MainMenu({
   mapFocusRegionId = null,
   coins,
   onOpenHangar,
+  pilotName = null,
+  onOpenPilot,
 }: MainMenuProps) {
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [importText, setImportText] = useState('');
@@ -160,6 +168,29 @@ export function MainMenu({
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+          {onOpenPilot && (
+            pilotName ? (
+              <button
+                type="button"
+                onClick={onOpenPilot}
+                aria-label={`بطاقة الطيار: ${pilotName}`}
+                className="flex max-w-[9.5rem] items-center gap-2 rounded-xl border border-sky-500/50 bg-sky-500/10 px-3 py-2.5 text-xs font-extrabold text-sky-100 transition-colors hover:bg-sky-500/20 sm:text-sm whitespace-nowrap shrink-0"
+              >
+                <Plane className="h-4 w-4 shrink-0 text-sky-300" />
+                <span className="hidden truncate sm:inline">{pilotName}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenPilot}
+                aria-label="سجّل اسم طيارك واحصل على هدية"
+                className="flex items-center gap-2 rounded-xl border border-emerald-400/60 bg-emerald-500/15 px-3 py-2.5 text-xs font-extrabold text-emerald-100 transition-colors hover:bg-emerald-500/25 sm:text-sm whitespace-nowrap shrink-0"
+              >
+                <Gift className="h-4 w-4 text-emerald-300" />
+                <span className="hidden lg:inline">سجّل اسم طيارك 🎁</span>
+              </button>
+            )
+          )}
           {onOpenHangar && (
             <button
               type="button"
