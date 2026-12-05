@@ -47,6 +47,8 @@ interface MainMenuProps {
   onImportSave: (data: PlayerSaveData) => void;
   onResetAll: () => void;
   onOpenMultiplayer: () => void;
+  coins?: number;
+  onOpenHangar?: () => void;
 }
 
 export function MainMenu({
@@ -57,6 +59,8 @@ export function MainMenu({
   onImportSave,
   onResetAll,
   onOpenMultiplayer,
+  coins,
+  onOpenHangar,
 }: MainMenuProps) {
   const [filter, setFilter] = useState<'all' | Difficulty>('all');
   const [saveModalOpen, setSaveModalOpen] = useState(false);
@@ -169,6 +173,18 @@ export function MainMenu({
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+          {onOpenHangar && (
+            <button
+              type="button"
+              onClick={onOpenHangar}
+              aria-label={`الحظيرة: ${coins ?? 0} عملة`}
+              className="flex items-center gap-2 rounded-xl border border-yellow-400/60 bg-yellow-400/10 px-3 py-2.5 text-xs font-extrabold text-yellow-200 transition-colors hover:bg-yellow-400/20 sm:px-4 sm:text-sm whitespace-nowrap shrink-0"
+            >
+              <span aria-hidden="true">🪙</span>
+              <span className="cockpit-num">{coins ?? 0}</span>
+              <span className="hidden sm:inline">· الحظيرة</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenMultiplayer}

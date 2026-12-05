@@ -7,8 +7,10 @@ import {
   RotateCcw,
   Star,
   Trophy,
+  Wrench,
 } from 'lucide-react';
 import {
+  CoinAward,
   GameScreen,
   LandingReport,
   MissionConfig,
@@ -21,6 +23,8 @@ interface FlightModalsProps {
   attemptsLeft: number;
   crashReason: string | null;
   victoryReport: LandingReport | null;
+  coinAward?: CoinAward | null;
+  onOpenHangar?: () => void;
   hasNextMission: boolean;
   checkpointForThisMission: SavedCheckpoint | null;
   onResume: () => void;
@@ -38,6 +42,8 @@ export function FlightModals({
   attemptsLeft,
   crashReason,
   victoryReport,
+  coinAward,
+  onOpenHangar,
   hasNextMission,
   checkpointForThisMission,
   onResume,
@@ -196,6 +202,16 @@ export function FlightModals({
               <RotateCcw className="h-4 w-4" />
               <span>إعادة المرحلة ({mission.maxAttempts} محاولات جديدة)</span>
             </button>
+            {onOpenHangar && (
+              <button
+                type="button"
+                onClick={onOpenHangar}
+                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-yellow-400/50 bg-yellow-950/40 px-5 text-sm font-bold text-yellow-200 transition-colors hover:bg-yellow-900/50"
+              >
+                <Wrench className="h-4 w-4" />
+                <span>طوّر طائرتك في الحظيرة</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onBackToMenu}
@@ -210,7 +226,7 @@ export function FlightModals({
 
       {/* VICTORY MODAL */}
       {screen === 'VICTORY' && victoryReport && (
-        <div className="w-full max-w-md rounded-2xl border border-emerald-500/50 bg-[#141F32] p-6 shadow-2xl">
+        <div className="max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-emerald-500/50 bg-[#141F32] p-6 shadow-2xl">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
@@ -292,6 +308,33 @@ export function FlightModals({
               </div>
             )}
           </div>
+
+          {coinAward && (
+            <div className="mt-3 rounded-xl border border-yellow-500/40 bg-yellow-950/25 p-3.5 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-yellow-200">العملات المكتسبة</span>
+                <strong className="cockpit-num text-lg text-yellow-300">
+                  🪙 +{coinAward.total}
+                </strong>
+              </div>
+              <div className="mt-1.5 grid grid-cols-1 gap-0.5 text-xs text-slate-300">
+                <div className="flex justify-between">
+                  <span>{coinAward.firstClear ? 'مكافأة المرحلة (أول فوز)' : 'مكافأة إعادة المرحلة'}</span>
+                  <span className="cockpit-num">+{coinAward.stageReward}</span>
+                </div>
+                {coinAward.starBonus > 0 && (
+                  <div className="flex justify-between">
+                    <span>مكافأة نجوم جديدة</span>
+                    <span className="cockpit-num">+{coinAward.starBonus}</span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span>عملات جمعتها في الطريق ({coinAward.pickupCount})</span>
+                  <span className="cockpit-num">+{coinAward.pickups}</span>
+                </div>
+              </div>
+            </div>
+          )}
 
           <p className="mt-3 text-center text-xs text-slate-400">
             تم حفظ تقدمك وفتح المرحلة التالية تلقائياً في المتصفح.

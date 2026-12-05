@@ -1,9 +1,13 @@
 import {
+  CoinAward,
   LandingReport,
   PlayerSaveData,
   SavedCheckpoint,
+  UpgradeId,
 } from '../types/game';
 import { MISSIONS } from '../data/missions';
+import { firstClearReward } from '../game/coins';
+import { getNextUpgradePrice, sanitizeUpgrades, STOCK_UPGRADES } from '../game/upgrades';
 
 const STORAGE_KEY = 'skyfalcon_flight_save_v1';
 
@@ -12,7 +16,40 @@ export function getDefaultSaveData(): PlayerSaveData {
     unlockedMissionId: 1,
     records: {},
     checkpoint: null,
+    coins: 0,
+    upgrades: { ...STOCK_UPGRADES },
+    collectedCoinIds: [],
+    coinRewardsGranted: true,
   };
+}
+
+/** Reads the Coin and Upgrade fields of a parsed save onto an already-sanitized one. */
+function withCoinFields(parsed: Partial<PlayerSaveData>, base: PlayerSaveData): PlayerSaveData {
+  const coins =
+    typeof parsed.coins === 'number' && Number.isFinite(parsed.coins)
+      ? Math.max(0, Math.floor(parsed.coins))
+      : 0;
+  const collectedCoinIds = Array.isArray(parsed.collectedCoinIds)
+    ? Array.from(new Set(parsed.collectedCoinIds.filter((k): k is string => typeof k === 'string')))
+    : [];
+  return grantRetroactiveCoins({
+    ...base,
+    coins,
+    upgrades: sanitizeUpgrades(parsed.upgrades),
+    collectedCoinIds,
+    coinRewardsGranted: parsed.coinRewardsGranted === true,
+  });
+}
+
+/** Saves from before Coins existed get the first-clear Stage Reward for each Stage already won. */
+function grantRetroactiveCoins(data: PlayerSaveData): PlayerSaveData {
+  if (data.coinRewardsGranted) return data;
+  let granted = 0;
+  for (const mission of MISSIONS) {
+    const rec = data.records[mission.id];
+    if (rec?.completed) granted += firstClearReward(mission.difficulty, rec.bestStars);
+  }
+  return { ...data, coins: data.coins + granted, coinRewardsGranted: true };
 }
 
 /** Unlock the stage after any completed one, e.g. stage 7 for players who finished stage 6 before it existed. */
@@ -29,14 +66,16 @@ export function loadSaveData(): PlayerSaveData {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return getDefaultSaveData();
     const parsed = JSON.parse(raw) as Partial<PlayerSaveData>;
-    return migrateUnlocked({
+    const loaded = withCoinFields(parsed, migrateUnlocked({
       unlockedMissionId:
         typeof parsed.unlockedMissionId === 'number' && parsed.unlockedMissionId >= 1
           ? parsed.unlockedMissionId
           : 1,
       records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {},
       checkpoint: parsed.checkpoint ?? null,
-    });
+    } as PlayerSaveData));
+    if (!parsed.coinRewardsGranted) persistSaveData(loaded);
+    return loaded;
   } catch {
     return getDefaultSaveData();
   }
@@ -98,6 +137,7 @@ export function recordMissionVictory(
   );
 
   const next: PlayerSaveData = {
+    ...current,
     unlockedMissionId: nextUnlocked,
     records: {
       ...current.records,
@@ -107,6 +147,36 @@ export function recordMissionVictory(
       current.checkpoint?.missionId === missionId ? null : current.checkpoint,
   };
 
+  persistSaveData(next);
+  return next;
+}
+
+/** Adds a won attempt's Coins and keeps its Coin Pickups forever. */
+export function awardStageCoins(
+  current: PlayerSaveData,
+  award: CoinAward,
+  pickupKeys: string[]
+): PlayerSaveData {
+  const kept = new Set(current.collectedCoinIds);
+  for (const k of pickupKeys) kept.add(k);
+  const next: PlayerSaveData = {
+    ...current,
+    coins: current.coins + Math.max(0, Math.floor(award.total)),
+    collectedCoinIds: Array.from(kept),
+  };
+  persistSaveData(next);
+  return next;
+}
+
+/** Buys the next level of an Upgrade; returns the save unchanged if it can't be bought. */
+export function purchaseUpgrade(current: PlayerSaveData, id: UpgradeId): PlayerSaveData {
+  const price = getNextUpgradePrice(current.upgrades, id);
+  if (price == null || current.coins < price) return current;
+  const next: PlayerSaveData = {
+    ...current,
+    coins: current.coins - price,
+    upgrades: { ...current.upgrades, [id]: current.upgrades[id] + 1 },
+  };
   persistSaveData(next);
   return next;
 }
@@ -133,11 +203,11 @@ export function importSaveCode(code: string): PlayerSaveData | null {
     const json = new TextDecoder().decode(bytes);
     const parsed = JSON.parse(json) as Partial<PlayerSaveData>;
     if (typeof parsed.unlockedMissionId !== 'number') return null;
-    const sanitized: PlayerSaveData = migrateUnlocked({
+    const sanitized: PlayerSaveData = withCoinFields(parsed, migrateUnlocked({
       unlockedMissionId: Math.max(1, Math.min(MISSIONS.length, Math.floor(parsed.unlockedMissionId))),
       records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {},
       checkpoint: parsed.checkpoint ?? null,
-    });
+    } as PlayerSaveData));
     persistSaveData(sanitized);
     return sanitized;
   } catch {

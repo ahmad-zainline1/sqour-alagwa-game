@@ -1,24 +1,30 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { GameCanvas } from './components/GameCanvas';
+import { Hangar } from './components/Hangar';
 import { Lobby } from './components/Lobby';
 import { MainMenu } from './components/MainMenu';
 import { normalizeRoomCode } from './net/session';
 import { MatchConfig, MultiplayerSession } from './net/types';
 import { getMissionById, MISSIONS } from './data/missions';
 import {
+  CoinAward,
   LandingReport,
   PlayerSaveData,
   SavedCheckpoint,
+  UpgradeId,
 } from './types/game';
+import { applyUpgradesToMission, cheapestAffordableUpgrade, STOCK_UPGRADES } from './game/upgrades';
 import {
+  awardStageCoins,
   clearCheckpointData,
   loadSaveData,
+  purchaseUpgrade,
   recordMissionVictory,
   resetAllProgress,
   saveCheckpointData,
 } from './utils/storage';
 
-type AppView = 'menu' | 'lobby' | 'match';
+type AppView = 'menu' | 'lobby' | 'match' | 'hangar';
 
 /** Reads an invite link's ?room=CODE once, then strips it from the address bar. */
 function takeRoomCodeFromUrl(): string | null {
@@ -69,13 +75,42 @@ export default function App() {
   }, []);
 
   const handleVictory = useCallback(
-    (report: LandingReport) => {
+    (report: LandingReport, coins?: { award: CoinAward; pickupKeys: string[] }) => {
       if (activeMissionId === null) return;
-      setSaveData((prev) =>
-        recordMissionVictory(prev, activeMissionId, MISSIONS.length, report)
-      );
+      setSaveData((prev) => {
+        const withCoins = coins ? awardStageCoins(prev, coins.award, coins.pickupKeys) : prev;
+        return recordMissionVictory(withCoins, activeMissionId, MISSIONS.length, report);
+      });
     },
     [activeMissionId]
+  );
+
+  const handleOpenHangar = useCallback(() => {
+    setActiveMissionId(null);
+    setView('hangar');
+  }, []);
+
+  const handlePurchaseUpgrade = useCallback((id: UpgradeId) => {
+    setSaveData((prev) => purchaseUpgrade(prev, id));
+  }, []);
+
+  // The Stage as flown: own Upgrades in single-player and Team, the Stock Plane in Race
+  const activeMission = useMemo(
+    () =>
+      activeMissionId === null
+        ? null
+        : applyUpgradesToMission(getMissionById(activeMissionId), saveData.upgrades),
+    [activeMissionId, saveData.upgrades]
+  );
+  const matchMission = useMemo(
+    () =>
+      matchConfig
+        ? applyUpgradesToMission(
+            getMissionById(matchConfig.stageId),
+            matchConfig.mode === 'race' ? STOCK_UPGRADES : saveData.upgrades
+          )
+        : null,
+    [matchConfig, saveData.upgrades]
   );
 
   const handleNextMission = useCallback(() => {
@@ -132,11 +167,21 @@ export default function App() {
 
   const noop = useCallback(() => {}, []);
 
-  if (view === 'match' && matchConfig) {
+  if (view === 'hangar') {
+    return (
+      <Hangar
+        saveData={saveData}
+        onPurchase={handlePurchaseUpgrade}
+        onBack={() => setView('menu')}
+      />
+    );
+  }
+
+  if (view === 'match' && matchConfig && matchMission) {
     return (
       <GameCanvas
         key={`mp-${matchConfig.stageId}-${matchKey}`}
-        mission={getMissionById(matchConfig.stageId)}
+        mission={matchMission}
         initialCheckpoint={null}
         checkpointForThisMission={null}
         hasNextMission={false}
@@ -164,8 +209,8 @@ export default function App() {
     );
   }
 
-  if (activeMissionId !== null) {
-    const mission = getMissionById(activeMissionId);
+  if (activeMission !== null) {
+    const mission = activeMission;
     const matchingCheckpoint =
       saveData.checkpoint?.missionId === mission.id ? saveData.checkpoint : null;
 
@@ -180,6 +225,11 @@ export default function App() {
         onVictory={handleVictory}
         onNextMission={handleNextMission}
         onBackToMenu={() => setActiveMissionId(null)}
+        keptCoinIds={saveData.collectedCoinIds}
+        previousRecord={saveData.records[mission.id] ?? null}
+        onOpenHangar={
+          cheapestAffordableUpgrade(saveData.upgrades, saveData.coins) ? handleOpenHangar : undefined
+        }
       />
     );
   }
@@ -193,6 +243,8 @@ export default function App() {
       onImportSave={handleImportSave}
       onResetAll={handleResetAll}
       onOpenMultiplayer={handleOpenMultiplayer}
+      coins={saveData.coins}
+      onOpenHangar={handleOpenHangar}
     />
   );
 }

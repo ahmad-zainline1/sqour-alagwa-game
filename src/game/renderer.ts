@@ -20,6 +20,7 @@ import {
 } from './runtime';
 import { getTerrainHeight } from './terrain';
 import type { RemotePlaneView } from '../net/types';
+import { CoinAttemptState, drawCoinPickups } from './coins';
 
 interface CameraState {
   x: number;
@@ -87,7 +88,8 @@ export function renderFlightScene(
   timeSec: number,
   camera: CameraState,
   runtime: MissionRuntime,
-  remote: RemotePlaneView | null = null
+  remote: RemotePlaneView | null = null,
+  coins: CoinAttemptState | null = null
 ): void {
   // Smooth camera tracking with slight look-ahead in facing direction
   const zoom = width < 768 ? 0.72 : width < 1100 ? 0.85 : 0.96;
@@ -408,6 +410,9 @@ export function renderFlightScene(
   if (hasWeather) {
     drawRainSplashes(ctx, mission, camera.x, viewW, toScreenX, toScreenY, zoom, timeSec);
   }
+
+  // 9c. Coin Pickups
+  if (coins) drawCoinPickups(ctx, coins, toScreenX, toScreenY, zoom, width, height, timeSec);
 
   // 10. Dropped Payloads
   for (const p of payloads) {

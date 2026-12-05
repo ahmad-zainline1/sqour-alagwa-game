@@ -162,6 +162,7 @@ export function stepFlightPhysics(
   let lightningHit = false;
   let rescueUpdated = false;
   const capacity = getCapacity(mission);
+  const perf = mission.perf; // Upgrades (undefined = Stock Plane)
 
   rt.clock += dt;
   if (rt.engineOutTimer > 0) rt.engineOutTimer = Math.max(0, rt.engineOutTimer - dt);
@@ -223,6 +224,7 @@ export function stepFlightPhysics(
     for (const c of getStormCellsAt(mission, plane.x, plane.y)) {
       turbulence = Math.max(turbulence, c.turbulence);
     }
+    turbulence *= perf?.turbulence ?? 1;
   }
   if (turbulence > 0) {
     rt.turbTimer -= dt;
@@ -263,7 +265,7 @@ export function stepFlightPhysics(
         underCellTop &&
         Math.abs(plane.x - ls.strikeX) <= LIGHTNING_STRIKE_RADIUS
       ) {
-        rt.engineOutTimer = ENGINE_OUT_TIME;
+        rt.engineOutTimer = ENGINE_OUT_TIME * (perf?.engineOut ?? 1);
         rt.lightningHits += 1;
         rt.shake = 1;
         lightningHit = true;
@@ -277,18 +279,16 @@ export function stepFlightPhysics(
     plane.stallWarning = false;
     plane.lowAltWarning = false;
 
-    const targetGroundSpeed = thrust * 2.85;
+    const targetGroundSpeed = thrust * 2.85 * (perf?.thrust ?? 1);
     const onCarrier = mission.landingRunway.isCarrier && onLandRunway;
     const grip = onCarrier
       ? Math.max(0.75, getRunwayGrip(mission, plane.x))
       : getRunwayGrip(mission, plane.x);
     if (plane.speed < targetGroundSpeed && !plane.braking) {
-      plane.speed = Math.min(targetGroundSpeed, plane.speed + 92 * dt);
+      plane.speed = Math.min(targetGroundSpeed, plane.speed + 92 * (perf?.thrust ?? 1) * dt);
     } else {
       const decel = plane.braking
-        ? onCarrier
-          ? 165
-          : 115
+        ? (onCarrier ? 165 : 115) * (perf?.brake ?? 1)
         : plane.throttle <= 12
           ? onCarrier
             ? 130
@@ -369,7 +369,7 @@ export function stepFlightPhysics(
       60,
       Math.min(
         400,
-        58 + thrust * 3.2 - gearDrag - brakeDrag + climbGravity
+        58 + thrust * 3.2 * (perf?.thrust ?? 1) - gearDrag - brakeDrag + climbGravity
       )
     );
 
@@ -434,7 +434,7 @@ export function stepFlightPhysics(
           crashReason = `سرعة الهبوط كانت مرتفعة جداً (${Math.round(
             plane.speed
           )} كم/س). الحد الآمن ${mission.maxSafeLandingSpeed} كم/س.`;
-        } else if (pitchDeg < -16 || pitchDeg > 24 || plane.vy < -68) {
+        } else if (pitchDeg < -16 || pitchDeg > 24 || plane.vy < -68 - (perf?.sinkTolerance ?? 0)) {
           crashReason = 'زاوية الارتطام كانت حادة أو سرعة الهبوط العمودي مرتفعة جداً.';
         } else {
           // Safe touchdown!
