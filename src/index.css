@@ -40,3 +40,14 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Coin Gift card entrance */
+@keyframes gift-pop {
+  0% { transform: scale(0.85); opacity: 0; }
+  60% { transform: scale(1.04); opacity: 1; }
+  100% { transform: scale(1); }
+}
+.gift-pop { animation: gift-pop 0.45s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .gift-pop { animation: none; }
+}

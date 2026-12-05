@@ -35,6 +35,8 @@ import {
 } from '../net/types';
 import { PlayerSaveData } from '../types/game';
 import { track } from '../utils/analytics';
+import { getStoredPilot } from '../utils/pilot';
+import { isApiConfigured } from '../net/api';
 
 interface LobbyProps {
   saveData: PlayerSaveData;
@@ -74,6 +76,8 @@ function loadNickname(): string {
 }
 
 function saveNickname(name: string): void {
+  // A Registered Pilot's Nickname is always their Pilot Name; keep the free-typed one untouched
+  if (isApiConfigured() && getStoredPilot()) return;
   try {
     window.localStorage.setItem(NICKNAME_STORAGE_KEY, name);
   } catch {
@@ -82,7 +86,11 @@ function saveNickname(name: string): void {
 }
 
 export function Lobby({ saveData, initialRoomCode, existingSession, lastMatch, onStart, onExit }: LobbyProps) {
-  const [nickname, setNickname] = useState<string>(() => loadNickname());
+  // CONTEXT.md: Nickname. For a Registered Pilot it is always their Pilot Name, and it can't be edited here.
+  const [registeredName] = useState<string | null>(() =>
+    isApiConfigured() ? getStoredPilot()?.pilotName ?? null : null
+  );
+  const [nickname, setNickname] = useState<string>(() => registeredName ?? loadNickname());
   const [phase, setPhase] = useState<LobbyPhase>(existingSession ? 'connected' : 'choose');
   const [tab, setTab] = useState<'create' | 'join'>(initialRoomCode ? 'join' : 'create');
   const [joinCode, setJoinCode] = useState<string>(() => normalizeRoomCode(initialRoomCode ?? ''));
@@ -319,10 +327,21 @@ export function Lobby({ saveData, initialRoomCode, existingSession, lastMatch, o
               type="text"
               value={nickname}
               maxLength={20}
-              onChange={(e) => setNickname(e.target.value)}
+              readOnly={registeredName !== null}
+              aria-describedby={registeredName !== null ? 'lobby-nickname-locked' : undefined}
+              onChange={(e) => {
+                if (registeredName === null) setNickname(e.target.value);
+              }}
               placeholder="مثلاً: صقر الصحراء"
-              className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#0B1320] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+              className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none ${
+                registeredName !== null
+                  ? 'cursor-default border-sky-500/50 bg-sky-500/10 font-bold'
+                  : 'border-slate-700 bg-[#0B1320] focus:border-amber-500'
+              }`}
             />
+            {registeredName !== null && (
+              <p id="lobby-nickname-locked" className="mt-1 text-xs text-sky-300">اسم طيارك المسجّل</p>
+            )}
             {!nameOk && nickname.length > 0 && (
               <p className="mt-1 text-xs text-amber-300">الاسم يجب أن يكون حرفين على الأقل.</p>
             )}
