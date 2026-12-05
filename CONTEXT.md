@@ -89,7 +89,7 @@ Extra score for each Survivor carried to safety and for any time left on the Res
 ### Coins and upgrades
 
 **Coin (عملة)**:
-The currency the pilot spends on Upgrades. Only single-player games earn Coins.
+The currency the pilot spends on Upgrades. Only single-player games earn Coins, apart from Coin Gifts.
 
 **Coin Pickup (عملة طائرة)**:
 A Coin floating along a Stage's route. It is only kept if that attempt wins the Stage, and each one can be kept only once.
@@ -136,7 +136,7 @@ _Avoid_: Versus, competition, PvP
 In two-player games, a crashed plane comes back at the departure runway after a delay instead of ending the game.
 
 **Nickname (الاسم المستعار)**:
-The name shown above a player's plane to the other player.
+The name shown above a player's plane to the other player. For a Registered Pilot it is always their Pilot Name.
 
 ### Dev team
 
@@ -157,3 +157,21 @@ _Avoid_: Moderator, owner
 
 **Admin Dashboard (لوحة المشرف)**:
 The hidden screen where Admins see statistics and Feedback and take admin actions. Nothing in the game links to it.
+
+**Registered Pilot (طيار مسجّل)**:
+A Player who has chosen a Pilot Name. Registering never asks for a real name.
+_Avoid_: Account, member, user
+
+**Pilot Name (اسم الطيار)**:
+The unique nickname a Registered Pilot chose. It is shown everywhere their name appears, including two-player games.
+_Avoid_: Username, real name
+
+**Pilot Code (رمز الطيار)**:
+A short code given at registration that brings a Registered Pilot's Pilot Name and waiting Coin Gifts to another device. It does not carry Stage progress; the save code does that.
+_Avoid_: Password, login
+
+**Coin Gift (هدية عملات)**:
+Coins sent to one Registered Pilot, with a short message, received the next time they open the game online. It is counted once, even if the connection drops.
+
+**Registration Reward (مكافأة التسجيل)**:
+The Coin Gift every Player gets once, for becoming a Registered Pilot.
